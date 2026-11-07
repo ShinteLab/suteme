@@ -1,8 +1,12 @@
 // suteme-training はラベリング・学習用Webサーバの起動コマンド。
 // サーバ本体の実装は suteme/training パッケージにある。
 //
-//	suteme-training [-port 8080] [データディレクトリ]
+//	suteme-training [-addr localhost] [-port 8080] [データディレクトリ]
 //	suteme-training -export [-out dist] [-gzip] [-per-class 1000] [データディレクトリ]
+//
+// -addr は待ち受けるホスト（既定は空＝全インターフェース）。リバースプロキシの裏に置くなら
+// -addr localhost でループバックだけにする。⚠️ プロキシ経由の操作はすべて「ローカル」扱いになり、
+// 学習・削除・設定まで開くので、認証はプロキシ側で掛けること（training.ServeAddr）。
 //
 // データディレクトリ（data/・training_data_v8.bin など）を省略すると
 // カレントディレクトリを使う。training パッケージのパスはすべて
@@ -19,6 +23,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -28,6 +33,7 @@ import (
 
 func main() {
 	port := flag.String("port", "8080", "待ち受けるポート")
+	host := flag.String("addr", "", "待ち受けるホスト（既定は全インターフェース。リバースプロキシの裏なら localhost）")
 	export := flag.Bool("export", false, "サーバを起動せず、配布用の認識器を dist/ に書き出して終わる")
 	perClass := flag.Int("per-class", training.CompactPerClass, "-export で 1クラスあたりに残す件数")
 	out := flag.String("out", "", "-export の書き出し先（既定はデータディレクトリの下の dist）")
@@ -42,6 +48,11 @@ func main() {
 	if flag.NArg() > 1 {
 		flag.Usage()
 		os.Exit(2)
+	}
+	// -addr はホストだけを受ける。"localhost:8080" のようにポートまで書かれたら、
+	// どちらのポートを使うのか黙って決めずに止める
+	if _, _, err := net.SplitHostPort(*host); err == nil {
+		log.Fatalf("-addr %q にポートが入っています（ポートは -port で指定します）", *host)
 	}
 	// -out は**起動した場所からの相対**で受ける（下でデータディレクトリへ移るので、先に絶対パスにする）。
 	if *out != "" {
@@ -64,7 +75,7 @@ func main() {
 		}
 		return
 	}
-	log.Fatal(training.Serve(*port))
+	log.Fatal(training.ServeAddr(net.JoinHostPort(*host, *port)))
 }
 
 // exportCompact は配布用の書き出しをして、書いたファイルを並べる。
