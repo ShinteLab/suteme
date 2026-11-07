@@ -11,6 +11,7 @@ import (
 	"image/png"
 	_ "image/png"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -174,7 +175,19 @@ var (
 // 起動時にカレントディレクトリの学習データ（suteme.DefaultDataFile）と
 // NN モデル（suteme.DefaultModelFile）を自動ロードする。
 // **ファイル名を直に書かないこと**（版が上がると嘘になる）
+//
+// 全インターフェースで待ち受ける。待ち受けるアドレスを選ぶなら ServeAddr。
 func Serve(port string) error {
+	return ServeAddr(":" + port)
+}
+
+// ServeAddr は Serve と同じサーバを addr（"host:port"。host が空なら全インターフェース）で起動する。
+// リバースプロキシの裏に置くときは "localhost:8080" のようにループバックだけで待ち受ける。
+//
+// ⚠️ **プロキシ経由のリクエストはすべてループバックから来たように見える**（接続元はプロキシ）。
+// アクセス制御（withAccessControl）はループバックを素通しにするので、学習・削除・設定を含む
+// 全部の操作がプロキシに届いた相手に開く。**認証はプロキシ側で掛けること。**
+func ServeAddr(addr string) error {
 	v := currentVersion()
 	logger().Info("suteme", "version", v.Version, "commit", v.Commit, "modified", v.Modified)
 	loadSettings()
@@ -238,10 +251,17 @@ func Serve(port string) error {
 	mux.HandleFunc("/api/register", handleRegister)
 	mux.HandleFunc("/api/version", handleVersion)
 
-	// リスナは常に全インターフェースで張り、外部公開のオン/オフは
-	// リクエストごとに判定する（トグルが再起動なしで即時に効く）
-	addr := ":" + port
-	fmt.Printf("http://localhost%s\n", addr)
+	// 既定（Serve）ではリスナを全インターフェースで張り、外部公開のオン/オフは
+	// リクエストごとに判定する（トグルが再起動なしで即時に効く）。
+	// ループバックだけで張ると、外部公開のトグルは意味を持たない（外から直接届かない）
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("待ち受けるアドレス %q が不正です: %w", addr, err)
+	}
+	if host == "" {
+		host = "localhost"
+	}
+	fmt.Printf("http://%s\n", net.JoinHostPort(host, port))
 	if s := currentSettings(); s.External {
 		logger().Info(fmt.Sprintf("外部公開: 有効 / 登録受付: %v / トークン: %v", s.Enabled, s.Token != ""))
 	}
