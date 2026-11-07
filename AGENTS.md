@@ -2119,7 +2119,7 @@ UI は `training/static/index.html`（embed）。
 ### 起動
 
 ```
-go run ./_cmd/suteme-training/ -port 8888 [データディレクトリ]
+go run ./_cmd/suteme-training/ [-addr localhost] -port 8888 [-base /st] [データディレクトリ]
 ```
 
 起動時に `model_v8.json` があれば自動ロード。
@@ -2145,6 +2145,16 @@ go run ./_cmd/suteme-training/ -port 8888 [データディレクトリ]
   アクセス制御（`withAccessControl`）は全部を「ローカル」として素通しにする。
   学習・削除・設定まで、プロキシに届いた相手に開く。**認証はプロキシ側で掛けること。**
   APIタブの「外部公開」も、ループバックだけで待ち受けている間は意味を持たない
+- **`-base` でサーバを載せるパスを選べる**（既定はルート。2026-11-08）。`-base /st` なら
+  `http://localhost:8080/st/` で動き、`/st` は `/st/` へ 301、`/st/` の外は 404（`training/base.go`）。
+  **プロキシは `/st` を付けたまま転送すること**（剥がして転送するなら `-base` は要らない）。
+  - **画面の URL は相対で書く**（`api/...`・モジュールは `./shinte-web/...`。`/api/...` に戻さない）。
+    ページが `base + "/"` で開かれていれば、どこに載せても base の下を叩く。
+    **末尾の `/` が無いと相対 URL が 1 段上を指す**ので、`/st` は必ず `/st/` へ送る
+  - アクセス制御（`withAccessControl`）は**接頭辞を剥がした後に掛ける**（`externalAllowed` はルートからのパスで見る）
+  - APIタブに**送り手に設定する登録先の URL**（`…/st/api/register`）を出す。ikkyoku などの送り手は base 込みで設定する
+  - ⚠️ Git Bash から `-base /st` を渡すと MSYS が `C:/Program Files/Git/st` に書き換える（起動時に断る）。
+    `MSYS_NO_PATHCONV=1` を付けるか、PowerShell から起動する
 
 ### API エンドポイント
 

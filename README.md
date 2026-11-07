@@ -164,10 +164,11 @@ suteme-training -port 8888 D:/path/to/suteme-data
 ```
 
 リバースプロキシの裏に置くなら `-addr localhost` でループバックだけで待ち受ける。
+サブパスに載せるなら `-base /st`（`http://localhost:8888/st/` で動く。プロキシは `/st` を付けたまま転送する）。
 プロキシ経由の操作はすべてローカル扱い（学習・削除・設定も可）になるので、認証はプロキシ側で掛けること。
 
 ```bash
-suteme-training -addr localhost -port 8888 D:/path/to/suteme-data
+suteme-training -addr localhost -port 8888 -base /st D:/path/to/suteme-data
 ```
 
 5 つのタブで工程を分けてある。
