@@ -2119,7 +2119,7 @@ UI は `training/static/index.html`（embed）。
 ### 起動
 
 ```
-go run ./_cmd/suteme-training/ [-addr localhost] -port 8888 [-base /st] [データディレクトリ]
+go run ./_cmd/suteme-training/ [-addr localhost:8888 | -port 8888] [-base /st] [データディレクトリ]
 ```
 
 起動時に `model_v8.json` があれば自動ロード。
@@ -2138,9 +2138,10 @@ go run ./_cmd/suteme-training/ [-addr localhost] -port 8888 [-base /st] [デー�
   引数が無いディレクトリなら「`-port` で指定」と案内して止める
 - **worktree で起動しないこと。** `data/` と `*.bin` は gitignore なので
   worktree には無い（本体のチェックアウトを位置引数で渡す）
-- **`-addr` で待ち受けるホストを選べる**（既定は空＝全インターフェース。2026-11-08）。
-  リバースプロキシの裏に置くなら `-addr localhost -port 8888` でループバックだけにする。
-  `-addr localhost:8888` のようにポートまで書いたら止める（ポートは `-port`）。
+- **`-addr` で待ち受けるアドレスを選べる**（既定は空＝全インターフェース。2026-11-08）。
+  リバースプロキシの裏に置くなら `-addr localhost:8888` でループバックだけにする。
+  ホストだけ（`-addr localhost`）なら `-port` のポートを使う。
+  **`-addr` にポートを書いたうえで `-port` も明示したら止める**（同じ値でも。どちらが正か曖昧になるため）。
   ⚠️ **プロキシ経由のリクエストは接続元がプロキシ＝ループバックになる**ので、
   アクセス制御（`withAccessControl`）は全部を「ローカル」として素通しにする。
   学習・削除・設定まで、プロキシに届いた相手に開く。**認証はプロキシ側で掛けること。**

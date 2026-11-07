@@ -1,11 +1,13 @@
 // suteme-training はラベリング・学習用Webサーバの起動コマンド。
 // サーバ本体の実装は suteme/training パッケージにある。
 //
-//	suteme-training [-addr localhost] [-port 8080] [-base /st] [データディレクトリ]
+//	suteme-training [-addr localhost[:8080]] [-port 8080] [-base /st] [データディレクトリ]
 //	suteme-training -export [-out dist] [-gzip] [-per-class 1000] [データディレクトリ]
 //
-// -addr は待ち受けるホスト（既定は空＝全インターフェース）。リバースプロキシの裏に置くなら
-// -addr localhost でループバックだけにする。⚠️ プロキシ経由の操作はすべて「ローカル」扱いになり、
+// -addr は待ち受けるアドレス（既定は空＝全インターフェース）。リバースプロキシの裏に置くなら
+// -addr localhost:8080 でループバックだけにする。ホストだけなら -port のポートを使う。
+// -addr にポートを書いたうえで -port も指定したらエラーにする（どちらを使うか黙って決めない）。
+// ⚠️ プロキシ経由の操作はすべて「ローカル」扱いになり、
 // 学習・削除・設定まで開くので、認証はプロキシ側で掛けること（training.ServeWith）。
 //
 // -base はサーバを載せるパス。-base /st なら http://localhost:8080/st/ で動く
@@ -30,6 +32,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/ShinteLab/suteme/training"
 )
@@ -37,14 +40,14 @@ import (
 func main() {
 	port := flag.String("port", "8080", "待ち受けるポート")
 	base := flag.String("base", "", "サーバを載せるパス（/st なら http://host:port/st/ で動く。既定はルート）")
-	host := flag.String("addr", "", "待ち受けるホスト（既定は全インターフェース。リバースプロキシの裏なら localhost）")
+	addr := flag.String("addr", "", "待ち受けるアドレス（host か host:port。既定は全インターフェース。リバースプロキシの裏なら localhost:8080）")
 	export := flag.Bool("export", false, "サーバを起動せず、配布用の認識器を dist/ に書き出して終わる")
 	perClass := flag.Int("per-class", training.CompactPerClass, "-export で 1クラスあたりに残す件数")
 	out := flag.String("out", "", "-export の書き出し先（既定はデータディレクトリの下の dist）")
 	gz := flag.Bool("gzip", false, "-export で圧縮して書く（.gz。焼き込む側向け）")
 	flag.Usage = func() {
 		name := filepath.Base(os.Args[0])
-		fmt.Fprintf(flag.CommandLine.Output(), "使い方: %s [-addr localhost] [-port 8080] [-base /st] [データディレクトリ]\n", name)
+		fmt.Fprintf(flag.CommandLine.Output(), "使い方: %s [-addr localhost[:8080]] [-port 8080] [-base /st] [データディレクトリ]\n", name)
 		fmt.Fprintf(flag.CommandLine.Output(), "        %s -export [-out dist] [-gzip] [-per-class %d] [データディレクトリ]\n", name, training.CompactPerClass)
 		flag.PrintDefaults()
 	}
@@ -53,10 +56,11 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
-	// -addr はホストだけを受ける。"localhost:8080" のようにポートまで書かれたら、
-	// どちらのポートを使うのか黙って決めずに止める
-	if _, _, err := net.SplitHostPort(*host); err == nil {
-		log.Fatalf("-addr %q にポートが入っています（ポートは -port で指定します）", *host)
+	portSet := false
+	flag.Visit(func(f *flag.Flag) { portSet = portSet || f.Name == "port" })
+	listen, err := listenAddr(*addr, *port, portSet)
+	if err != nil {
+		log.Fatal(err)
 	}
 	// -base も先に確かめる（学習データを読み込んでから止めない）
 	if _, err := training.NormalizeBase(*base); err != nil {
@@ -83,7 +87,28 @@ func main() {
 		}
 		return
 	}
-	log.Fatal(training.ServeWith(training.ServeOptions{Addr: net.JoinHostPort(*host, *port), Base: *base}))
+	log.Fatal(training.ServeWith(training.ServeOptions{Addr: listen, Base: *base}))
+}
+
+// listenAddr は -addr と -port から待ち受けるアドレス（host:port）を作る。
+//
+//   - -addr が空 → 全インターフェースの -port（":8080"）
+//   - -addr がホストだけ（"localhost" / "::1" / "[::1]"）→ そのホストの -port
+//   - -addr にポートがある（"localhost:8888" / ":8888" / "[::1]:8888"）→ そのまま。
+//     **-port も明示されていればエラー**（同じ値でも。どちらを正とするか曖昧になるため）
+func listenAddr(addr, port string, portSet bool) (string, error) {
+	if addr == "" {
+		return ":" + port, nil
+	}
+	if _, p, err := net.SplitHostPort(addr); err == nil && p != "" {
+		if portSet {
+			return "", fmt.Errorf("-addr %q と -port %s の両方でポートを指定しています（どちらか一方にします）", addr, port)
+		}
+		return addr, nil
+	}
+	host := strings.TrimSuffix(addr, ":")
+	host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	return net.JoinHostPort(host, port), nil
 }
 
 // exportCompact は配布用の書き出しをして、書いたファイルを並べる。
