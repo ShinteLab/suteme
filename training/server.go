@@ -176,18 +176,37 @@ var (
 // NN モデル（suteme.DefaultModelFile）を自動ロードする。
 // **ファイル名を直に書かないこと**（版が上がると嘘になる）
 //
-// 全インターフェースで待ち受ける。待ち受けるアドレスを選ぶなら ServeAddr。
+// 全インターフェースで "/" に載せる。待ち受けるアドレスや置き場所を選ぶなら ServeWith。
 func Serve(port string) error {
-	return ServeAddr(":" + port)
+	return ServeWith(ServeOptions{Addr: ":" + port})
 }
 
-// ServeAddr は Serve と同じサーバを addr（"host:port"。host が空なら全インターフェース）で起動する。
-// リバースプロキシの裏に置くときは "localhost:8080" のようにループバックだけで待ち受ける。
+// ServeOptions は ServeWith の設定
+type ServeOptions struct {
+	// Addr は待ち受けるアドレス（"host:port"。host が空なら全インターフェース）。
+	// リバースプロキシの裏に置くときは "localhost:8080" のようにループバックだけで待ち受ける。
+	Addr string
+	// Base はサーバを載せるパス（"/st" なら http://host:port/st/ で動く。空か "/" ならルート）。
+	// **プロキシは接頭辞を付けたまま転送すること**（剥がして転送するならここは空にする）
+	Base string
+}
+
+// ServeWith は Serve と同じサーバを、待ち受けるアドレスと置き場所を選んで起動する。
 //
 // ⚠️ **プロキシ経由のリクエストはすべてループバックから来たように見える**（接続元はプロキシ）。
 // アクセス制御（withAccessControl）はループバックを素通しにするので、学習・削除・設定を含む
 // 全部の操作がプロキシに届いた相手に開く。**認証はプロキシ側で掛けること。**
-func ServeAddr(addr string) error {
+func ServeWith(o ServeOptions) error {
+	addr := o.Addr
+	base, err := NormalizeBase(o.Base)
+	if err != nil {
+		return err
+	}
+	// 学習データを読む前に確かめる（数秒待たせてから止めない）
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("待ち受けるアドレス %q が不正です: %w", addr, err)
+	}
 	v := currentVersion()
 	logger().Info("suteme", "version", v.Version, "commit", v.Commit, "modified", v.Modified)
 	loadSettings()
@@ -254,20 +273,17 @@ func ServeAddr(addr string) error {
 	// 既定（Serve）ではリスナを全インターフェースで張り、外部公開のオン/オフは
 	// リクエストごとに判定する（トグルが再起動なしで即時に効く）。
 	// ループバックだけで張ると、外部公開のトグルは意味を持たない（外から直接届かない）
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return fmt.Errorf("待ち受けるアドレス %q が不正です: %w", addr, err)
-	}
 	if host == "" {
 		host = "localhost"
 	}
-	fmt.Printf("http://%s\n", net.JoinHostPort(host, port))
+	fmt.Printf("http://%s%s/\n", net.JoinHostPort(host, port), base)
 	if s := currentSettings(); s.External {
 		logger().Info(fmt.Sprintf("外部公開: 有効 / 登録受付: %v / トークン: %v", s.Enabled, s.Token != ""))
 	}
 	srv := &http.Server{
-		Addr:              addr,
-		Handler:           withAccessControl(mux),
+		Addr: addr,
+		// アクセス制御は接頭辞を剥がした後に掛ける（externalAllowed はルートからのパスで見る）
+		Handler:           withBase(base, withAccessControl(mux)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	return srv.ListenAndServe()

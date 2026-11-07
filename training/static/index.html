@@ -646,9 +646,9 @@ Authorization: Bearer &lt;token&gt;   ※トークンを要求する設定のと
      <shogi-board> を customElements に登録する。type=module は defer 実行なので、
      下の classic script 内の関数(呼び出しはユーザ操作時)からは利用可能。 -->
 <script type="module">
-  import * as sfen from '/shinte-web/sfen.js';
-  import * as usi from '/shinte-web/usi.js';
-  import '/shinte-web/shogi-board.js'; // <shogi-board> を登録
+  import * as sfen from './shinte-web/sfen.js';
+  import * as usi from './shinte-web/usi.js';
+  import './shinte-web/shogi-board.js'; // <shogi-board> を登録
   window.ShinteWeb = { sfen, usi };
 </script>
 
@@ -907,7 +907,7 @@ async function setBoardRect(x1, y1, x2, y2, { recognize = true, source = 'manual
   busyStart('盤面を反映しています');
   try {
   busyStep('盤面を切り出しています…');
-  const res = await fetch('/api/setboard', {
+  const res = await fetch('api/setboard', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     // 履歴から戻したときは記録されていた出どころをそのまま渡す
@@ -917,7 +917,7 @@ async function setBoardRect(x1, y1, x2, y2, { recognize = true, source = 'manual
   const data = await res.json();
   if (data.status !== 'ok') { alert('盤面の指定に失敗しました'); return false; }
   document.getElementById('img-board').src =
-    '/api/images/' + currentSessionId + '/board?' + Date.now();
+    'api/images/' + currentSessionId + '/board?' + Date.now();
   cellSuggestions = data.suggestions || null;
   renderCells(currentSessionId, data.categories);
   document.getElementById('board-card-note').textContent = '';
@@ -1069,7 +1069,7 @@ async function analyze(file, { tab = 'input' } = {}) {
 
   try {
     busyStep('盤面を検出しています…');
-    const res = await fetch('/api/analyze', { method: 'POST', body: form });
+    const res = await fetch('api/analyze', { method: 'POST', body: form });
     const data = await res.json();
     currentSessionId = data.id;
     // 盤が検出できたかに関わらず出す。**誤検出のほうが問題**なので、
@@ -1077,10 +1077,10 @@ async function analyze(file, { tab = 'input' } = {}) {
     document.getElementById('negative-mark').style.display = '';
 
     const t = Date.now();
-    document.getElementById('img-original').src = '/api/images/' + data.id + '/original?' + t;
-    document.getElementById('input-image').src = '/api/images/' + data.id + '/original?' + t;
-    document.getElementById('img-edges').src = '/api/images/' + data.id + '/edges?' + t;
-    document.getElementById('img-board').src = '/api/images/' + data.id + '/board?' + t;
+    document.getElementById('img-original').src = 'api/images/' + data.id + '/original?' + t;
+    document.getElementById('input-image').src = 'api/images/' + data.id + '/original?' + t;
+    document.getElementById('img-edges').src = 'api/images/' + data.id + '/edges?' + t;
+    document.getElementById('img-board').src = 'api/images/' + data.id + '/board?' + t;
     document.getElementById('pipeline').style.display = 'grid';
     // 画像が入った時点で解析タブの「入力タブで画像を登録してください」は消す。
     // 検出に失敗しても手動指定のために解析タブへ行くので、renderCells 任せにできない
@@ -1147,7 +1147,7 @@ function renderCells(id, categories) {
       }
 
       cell.innerHTML =
-        '<img onerror="imageFailed(this)" src="/api/cells/' + id + '/' + r + '/' + c + '?' + Date.now() + '">' +
+        '<img onerror="imageFailed(this)" src="api/cells/' + id + '/' + r + '/' + c + '?' + Date.now() + '">' +
         '<div class="label" id="label-' + r + '-' + c + '" style="background:' + labelBg + '">' + catLabel(cat) + hint + '</div>';
       grid.appendChild(cell);
     }
@@ -1188,7 +1188,7 @@ function openDialog(r, c) {
   modified = false;
 
   document.getElementById('dialog-preview').src =
-    '/api/cells/' + currentSessionId + '/' + r + '/' + c + '?' + Date.now();
+    'api/cells/' + currentSessionId + '/' + r + '/' + c + '?' + Date.now();
   document.getElementById('dialog-pos').textContent = (9 - c) + String.fromCharCode(97 + r);
   document.getElementById('select-title').textContent = 'ラベリング';
 
@@ -1612,7 +1612,7 @@ function clearHands() {
 async function deriveHands() {
   const built = buildSFEN();
   if (!built || built.error) { alert('先に盤面のマスを埋めてください'); return; }
-  const res = await fetch('/api/handcheck', {
+  const res = await fetch('api/handcheck', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ board: built.sfen, hands: {} }),
@@ -1659,7 +1659,7 @@ async function updateHandSummary() {
       for (const [k, n] of Object.entries(hands[side])) total[k] = (total[k] || 0) + n;
     }
     try {
-      const res = await fetch('/api/handcheck', {
+      const res = await fetch('api/handcheck', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ board: built.sfen, hands: total }),
@@ -1705,7 +1705,7 @@ function switchTab(name) {
 
 // API タブ
 async function loadApiSettings() {
-  const s = await (await fetch('/api/settings')).json();
+  const s = await (await fetch('api/settings')).json();
   document.getElementById('api-enabled').checked = !!s.enabled;
   document.getElementById('api-external').checked = !!s.external;
   document.getElementById('api-usetoken').checked = !!s.token;
@@ -1731,7 +1731,7 @@ async function saveApiSettings(regenerate) {
     regenerate: !!regenerate,
   };
   const el = document.getElementById('api-status');
-  const res = await fetch('/api/settings', {
+  const res = await fetch('api/settings', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -1753,14 +1753,16 @@ function regenerateToken() {
 }
 
 async function refreshApiInfo() {
-  const s = await (await fetch('/api/status')).json();
+  const s = await (await fetch('api/status')).json();
   const rest = s.capacity - s.entries;
   document.getElementById('api-info').innerHTML =
     '履歴 <b style="color:#eee">' + s.entries + '</b> / ' + s.capacity + ' 件' +
     '（あと ' + rest + ' 件受け付けられます' +
     (rest <= 0 ? '' : rest <= 20 ? '。<span style="color:#f0a030">残りわずかです</span>' : '') + '）' +
     (rest <= 0 ? '<br><span style="color:#ff8080">上限に達しています。登録は 507 で断られます。履歴タブで不要な局面を削除してください</span>' : '') +
-    '<br>学習データ: <code>' + s.data_version + '</code>';
+    '<br>学習データ: <code>' + s.data_version + '</code>' +
+    // 送り手に設定する URL（-base の下に載せているとルートの /api/register ではない）
+    '<br>登録先: <code>' + new URL('api/register', location.href).href + '</code>';
 }
 
 // 履歴
@@ -1772,7 +1774,7 @@ async function latestEvalByEntry() {
   try {
     // **一覧に出すのは最新の実行 1 件だけ。** 全文を引くと局面ごとの内訳を
     // 抱えた実行が 100 件まで載っていて、実測 1.05MB になる（使うのは先頭の 1 件）
-    const data = await (await fetch('/api/evaluations?latest=1')).json();
+    const data = await (await fetch('api/evaluations?latest=1')).json();
     const run = (data.runs || [])[0];
     if (!run) return null;
     const map = {};
@@ -1794,12 +1796,12 @@ function historyScoreHTML(latest, id) {
 }
 
 // **一覧を先に描いてから、後から入る情報を差し込む。**
-// 見た目バッジ（`/api/coverage`）は署名の計算で数秒かかることがあり、
-// 認識率（`/api/evaluations`）も局面数ぶん重い。以前は 3 本を直列に await
+// 見た目バッジ（`api/coverage`）は署名の計算で数秒かかることがあり、
+// 認識率（`api/evaluations`）も局面数ぶん重い。以前は 3 本を直列に await
 // してから組み立てていたので、その間ずっと画面が空のままだった。
 // どちらも行の中の小さな注記なので、無い状態で描いて後から埋めればよい。
 async function refreshHistory() {
-  const res = await fetch('/api/history');
+  const res = await fetch('api/history');
   const data = await res.json();
   const list = document.getElementById('history-list');
   if (!data.entries || data.entries.length === 0) {
@@ -1817,7 +1819,7 @@ async function refreshHistory() {
       <div class="hist-sel-cell" title="${unverified ? '未確認の局面は学習に使えません' : '学習に使う'}">
         <input type="checkbox" class="hist-sel" data-id="${e.id}" ${unverified ? 'disabled' : ''}></div>
       <span class="hist-check">${done ? '○' : ''}</span>
-      <a href="/api/history/${e.id}/image" target="_blank" rel="noopener" title="元画像を別ウィンドウで開く（URL に局面 ID が入ります）"><img class="hist-thumb" src="/api/history/${e.id}/thumb" loading="lazy" alt=""></a>
+      <a href="api/history/${e.id}/image" target="_blank" rel="noopener" title="元画像を別ウィンドウで開く（URL に局面 ID が入ります）"><img class="hist-thumb" src="api/history/${e.id}/thumb" loading="lazy" alt=""></a>
       <div style="flex:1;min-width:0">
         <div style="font-size:11px;color:#888">${idChipHTML(e.id, 'margin-right:6px')}${e.created_at}<span class="hist-look" data-id="${e.id}">${lookBadgeHTML(e.id)}</span>${
           unverified ? ' <span style="color:#f0a030;border:1px solid #6a5320;border-radius:3px;padding:0 4px" title="APIから登録されました。「再入力」で解析タブに読み込んで確認し、保存し直すと学習に使えます">API / 未確認</span>' : ''}</div>
@@ -1889,7 +1891,7 @@ async function trainFromHistory() {
     : '<span style="color:#888">学習中です。数秒かかります…</span>';
 
   try {
-    const res = await fetch('/api/trainhistory', {
+    const res = await fetch('api/trainhistory', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ids, nn }),
@@ -1946,7 +1948,7 @@ async function exportCompact() {
   box.style.display = 'block';
   box.innerHTML = '<span style="color:#888">書き出しています…</span>';
   try {
-    const res = await fetch('/api/export', {
+    const res = await fetch('api/export', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ per_class: per }),
@@ -2039,7 +2041,7 @@ async function reenterHistory(row) {
   busyStart('履歴から読み込んでいます（' + id.slice(0, 8) + '）');
   try {
   busyStep('保存済みの画像を取得しています…');
-  const res = await fetch('/api/history/' + id + '/image');
+  const res = await fetch('api/history/' + id + '/image');
   if (!res.ok) { alert('画像の読み込みに失敗しました'); return; }
   processedHistory.add(id); // 処理済みマーク（セッション内のみ）
   const blob = await res.blob();
@@ -2092,7 +2094,7 @@ async function reenterHistory(row) {
 // 誤りを取り除きたい場合は削除してから学習をやり直す
 async function deleteHistory(id) {
   if (!confirm('この局面を履歴から削除します。画像も消えます。よろしいですか？')) return;
-  const res = await fetch('/api/history/' + id, { method: 'DELETE' });
+  const res = await fetch('api/history/' + id, { method: 'DELETE' });
   if (!res.ok) { alert('削除に失敗しました: ' + (await res.text())); return; }
   processedHistory.delete(id);
   if (currentHistoryId === id) {
@@ -2141,7 +2143,7 @@ async function saveSession() {
 
   const btn = document.getElementById('btn-save-session');
   btn.textContent = '保存中...';
-  const res = await fetch('/api/savesession', {
+  const res = await fetch('api/savesession', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ session: currentSessionId, sfen,
@@ -2281,7 +2283,7 @@ async function runRecognition() {
 
   let data;
   try {
-    const res = await fetch('/api/recognize', {
+    const res = await fetch('api/recognize', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ session: currentSessionId }),
@@ -2414,14 +2416,14 @@ function negativeDetailHTML(n) {
 // 負例の一覧（サムネイル）。ラベルを持たないので、出せるのは画像と削除だけ
 async function refreshNegatives() {
   const el = document.getElementById('negative-list');
-  const data = await (await fetch('/api/negative')).json();
+  const data = await (await fetch('api/negative')).json();
   const ids = data.ids || [];
   document.getElementById('negative-count').textContent = `${ids.length} / ${data.max} 枚`;
   el.innerHTML = ids.length === 0
     ? '<div style="color:#555;font-size:12px">まだ登録されていません</div>'
     : ids.map(id => `<div style="position:relative">
-        <a href="/api/negative/${id}/image" target="_blank" rel="noopener"
-          title="${id}（クリックで元画像を別ウィンドウ）"><img src="/api/negative/${id}/image"
+        <a href="api/negative/${id}/image" target="_blank" rel="noopener"
+          title="${id}（クリックで元画像を別ウィンドウ）"><img src="api/negative/${id}/image"
           style="height:64px;border-radius:3px;display:block;border:1px solid #2a3a5e"></a>
         <button class="negative-del" data-id="${id}" title="この負例を削除する"
           style="position:absolute;top:2px;right:2px;font-size:10px;line-height:1;background:#6a2d3a;color:#fff;border:none;padding:2px 4px;border-radius:3px;cursor:pointer">×</button>
@@ -2435,7 +2437,7 @@ document.getElementById('negative-list').addEventListener('click', async e => {
   const del = e.target.closest('.negative-del');
   if (!del) return;
   if (!confirm('この負例を削除しますか？')) return;
-  await fetch('/api/negative/' + del.dataset.id, { method: 'DELETE' });
+  await fetch('api/negative/' + del.dataset.id, { method: 'DELETE' });
   refreshNegatives();
 });
 
@@ -2454,7 +2456,7 @@ async function markCurrentAsNegative() {
   const btn = document.getElementById('btn-negative');
   btn.disabled = true;
   try {
-    const res = await fetch('/api/negative', {
+    const res = await fetch('api/negative', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ session: currentSessionId }),
@@ -2479,7 +2481,7 @@ let coverageShowAll = false;
 
 async function refreshCoverage() {
   let data;
-  try { data = await (await fetch('/api/coverage')).json(); } catch (_) { return; }
+  try { data = await (await fetch('api/coverage')).json(); } catch (_) { return; }
   const groups = data.groups || [];
   coverageByID = {};
   groups.forEach(g => (g.ids || []).forEach(id => {
@@ -2584,7 +2586,7 @@ function updateLookButtons() {
 // サムネイル 1 枚。クリックで選択、Ctrl+クリックで元画像
 function lookThumbHTML(id, extra) {
   return `<span style="position:relative;flex-shrink:0">
-    <img class="look-thumb" data-id="${id}" src="/api/history/${id}/thumb" loading="lazy"
+    <img class="look-thumb" data-id="${id}" src="api/history/${id}/thumb" loading="lazy"
       title="${id}（クリックで選択 / Ctrl+クリックで元画像）"
       style="height:44px;border-radius:2px;border:1px solid #2a3a5e;display:block;cursor:pointer;opacity:0.75">
     ${extra || ''}</span>`;
@@ -2706,7 +2708,7 @@ function currentLookName() {
 // setLook は見た目を付ける / 外す（look が空なら未判定に戻す）
 async function setLook(ids, look) {
   if (ids.length === 0) return;
-  await fetch('/api/look', {
+  await fetch('api/look', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ids, look }),
   });
@@ -2720,7 +2722,7 @@ document.getElementById('tab-look').addEventListener('click', e => {
   if (thumb) {
     const id = thumb.dataset.id;
     if (e.ctrlKey || e.metaKey) {
-      window.open('/api/history/' + id + '/image', '_blank', 'noopener');
+      window.open('api/history/' + id + '/image', '_blank', 'noopener');
       return;
     }
     if (lookSelection.has(id)) lookSelection.delete(id);
@@ -2772,7 +2774,7 @@ async function assignLook() {
 async function refreshEvaluations() {
   refreshNegatives();
   refreshCoverage();
-  const data = await (await fetch('/api/evaluations')).json();
+  const data = await (await fetch('api/evaluations')).json();
   evalRuns = data.runs || [];
   const el = document.getElementById('eval-runs');
   if (evalRuns.length === 0) {
@@ -2939,7 +2941,7 @@ document.getElementById('eval-runs').addEventListener('click', async e => {
   if (del) {
     e.stopPropagation();
     if (!confirm('この評価の記録を削除しますか？')) return;
-    await fetch('/api/evaluations/' + del.dataset.id, { method: 'DELETE' });
+    await fetch('api/evaluations/' + del.dataset.id, { method: 'DELETE' });
     refreshEvaluations();
     return;
   }
@@ -2957,7 +2959,7 @@ async function runEvaluation() {
     ? '評価中です。局面ごとに k-NN を組み直すので数分かかります（進行状況はサーバのログに出ます）…'
     : '評価中です…';
   try {
-    const res = await fetch('/api/evaluate', {
+    const res = await fetch('api/evaluate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ label: document.getElementById('eval-label').value, holdout }),
@@ -2993,7 +2995,7 @@ async function runEvaluation() {
 // suteme の版（_cmd/version）。コミットはビルド情報があるときだけ（go run では付かないことがある）
 (async () => {
   try {
-    const v = await (await fetch('/api/version')).json();
+    const v = await (await fetch('api/version')).json();
     let text = 'suteme ' + v.version;
     if (v.commit) text += ' (' + v.commit + (v.modified ? '+変更あり' : '') + ')';
     document.getElementById('app-version').textContent = text;

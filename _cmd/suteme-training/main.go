@@ -1,12 +1,15 @@
 // suteme-training はラベリング・学習用Webサーバの起動コマンド。
 // サーバ本体の実装は suteme/training パッケージにある。
 //
-//	suteme-training [-addr localhost] [-port 8080] [データディレクトリ]
+//	suteme-training [-addr localhost] [-port 8080] [-base /st] [データディレクトリ]
 //	suteme-training -export [-out dist] [-gzip] [-per-class 1000] [データディレクトリ]
 //
 // -addr は待ち受けるホスト（既定は空＝全インターフェース）。リバースプロキシの裏に置くなら
 // -addr localhost でループバックだけにする。⚠️ プロキシ経由の操作はすべて「ローカル」扱いになり、
-// 学習・削除・設定まで開くので、認証はプロキシ側で掛けること（training.ServeAddr）。
+// 学習・削除・設定まで開くので、認証はプロキシ側で掛けること（training.ServeWith）。
+//
+// -base はサーバを載せるパス。-base /st なら http://localhost:8080/st/ で動く
+// （プロキシは /st を付けたまま転送する。剥がして転送するなら -base は要らない）。
 //
 // データディレクトリ（data/・training_data_v8.bin など）を省略すると
 // カレントディレクトリを使う。training パッケージのパスはすべて
@@ -33,6 +36,7 @@ import (
 
 func main() {
 	port := flag.String("port", "8080", "待ち受けるポート")
+	base := flag.String("base", "", "サーバを載せるパス（/st なら http://host:port/st/ で動く。既定はルート）")
 	host := flag.String("addr", "", "待ち受けるホスト（既定は全インターフェース。リバースプロキシの裏なら localhost）")
 	export := flag.Bool("export", false, "サーバを起動せず、配布用の認識器を dist/ に書き出して終わる")
 	perClass := flag.Int("per-class", training.CompactPerClass, "-export で 1クラスあたりに残す件数")
@@ -40,7 +44,7 @@ func main() {
 	gz := flag.Bool("gzip", false, "-export で圧縮して書く（.gz。焼き込む側向け）")
 	flag.Usage = func() {
 		name := filepath.Base(os.Args[0])
-		fmt.Fprintf(flag.CommandLine.Output(), "使い方: %s [-port 8080] [データディレクトリ]\n", name)
+		fmt.Fprintf(flag.CommandLine.Output(), "使い方: %s [-addr localhost] [-port 8080] [-base /st] [データディレクトリ]\n", name)
 		fmt.Fprintf(flag.CommandLine.Output(), "        %s -export [-out dist] [-gzip] [-per-class %d] [データディレクトリ]\n", name, training.CompactPerClass)
 		flag.PrintDefaults()
 	}
@@ -53,6 +57,10 @@ func main() {
 	// どちらのポートを使うのか黙って決めずに止める
 	if _, _, err := net.SplitHostPort(*host); err == nil {
 		log.Fatalf("-addr %q にポートが入っています（ポートは -port で指定します）", *host)
+	}
+	// -base も先に確かめる（学習データを読み込んでから止めない）
+	if _, err := training.NormalizeBase(*base); err != nil {
+		log.Fatal(err)
 	}
 	// -out は**起動した場所からの相対**で受ける（下でデータディレクトリへ移るので、先に絶対パスにする）。
 	if *out != "" {
@@ -75,7 +83,7 @@ func main() {
 		}
 		return
 	}
-	log.Fatal(training.ServeAddr(net.JoinHostPort(*host, *port)))
+	log.Fatal(training.ServeWith(training.ServeOptions{Addr: net.JoinHostPort(*host, *port), Base: *base}))
 }
 
 // exportCompact は配布用の書き出しをして、書いたファイルを並べる。
