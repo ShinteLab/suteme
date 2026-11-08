@@ -189,15 +189,20 @@ type ServeOptions struct {
 	// Base はサーバを載せるパス（"/st" なら http://host:port/st/ で動く。空か "/" ならルート）。
 	// **プロキシは接頭辞を付けたまま転送すること**（剥がして転送するならここは空にする）
 	Base string
+	// TrustedProxies は信頼する（別のマシンの）プロキシ（IP か CIDR）。そこから来たリクエストは
+	// ヘッダ（X-Forwarded-For など）をたどって本当の接続元を割り出す。**ローカルの範囲は広げない**
+	// （proxy.go）。localhost は常に信頼するので書かない（書くとエラー）
+	TrustedProxies []string
 }
 
 // ServeWith は Serve と同じサーバを、待ち受けるアドレスと置き場所を選んで起動する。
 //
-// プロキシ経由のリクエストは接続元がプロキシ＝ループバックになるので、アクセス制御
-// （withAccessControl）は**プロキシのヘッダ（X-Forwarded-For / Forwarded / X-Real-IP）が指す
-// 接続元**で判定する（isLoopback）。同じマシンから見ている人だけがローカルで、他のマシンからは
-// 外部（/api/status と /api/register だけ。APIタブの外部公開とトークンに従う）になる。
-// ⚠️ **プロキシがどのヘッダも付けなければ見分けられず、全員がローカルになる。**
+// プロキシ経由のリクエストは接続元がプロキシになるので、アクセス制御（withAccessControl）は
+// **プロキシのヘッダ（X-Forwarded-For / Forwarded / X-Real-IP）をたどった本当の接続元**で判定する
+// （isLocal。proxy.go）。ヘッダを信じるのは直接の相手が localhost か TrustedProxies のときだけ。
+// このマシンから見ている人だけがローカルで、他のマシンからは外部
+// （/api/status と /api/register だけ。APIタブの外部公開とトークンに従う）になる。
+// ⚠️ **プロキシがどのヘッダも付けなければ見分けられず、localhost のプロキシを通った全員がローカルになる。**
 // nginx は既定で付けないので proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; を書くこと
 func ServeWith(o ServeOptions) error {
 	addr := o.Addr
@@ -209,6 +214,14 @@ func ServeWith(o ServeOptions) error {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return fmt.Errorf("待ち受けるアドレス %q が不正です: %w", addr, err)
+	}
+	proxies, err := ParseTrustedProxies(o.TrustedProxies)
+	if err != nil {
+		return err
+	}
+	setTrustedProxies(proxies)
+	if len(proxies) > 0 {
+		logger().Info("trusted proxies", "nets", fmt.Sprint(proxies))
 	}
 	v := currentVersion()
 	logger().Info("suteme", "version", v.Version, "commit", v.Commit, "modified", v.Modified)

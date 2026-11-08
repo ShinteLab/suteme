@@ -1,7 +1,7 @@
 // suteme-training はラベリング・学習用Webサーバの起動コマンド。
 // サーバ本体の実装は suteme/training パッケージにある。
 //
-//	suteme-training [-addr localhost[:8080]] [-port 8080] [-base /st] [データディレクトリ]
+//	suteme-training [-addr localhost[:8080]] [-port 8080] [-base /st] [-trusted-proxy 192.168.1.10] [データディレクトリ]
 //	suteme-training -export [-out dist] [-gzip] [-per-class 1000] [データディレクトリ]
 //
 // -addr は待ち受けるアドレス（既定は空＝全インターフェース）。リバースプロキシの裏に置くなら
@@ -10,6 +10,9 @@
 // プロキシ経由の相手は、プロキシのヘッダ（X-Forwarded-For / Forwarded / X-Real-IP）が指す
 // 接続元で判定する。同じマシンからならローカル、他のマシンからは外部（登録だけ）になる。
 // ⚠️ ヘッダを付けないプロキシだと全員が「ローカル」になる（training.ServeWith）。
+// ヘッダを信じるのは直接の相手が localhost のときだけ。別のマシンのプロキシを挟むなら
+// -trusted-proxy 192.168.1.10,10.0.0.0/8 のように並べる（接続元を割り出すのに使うだけで、
+// そのプロキシを通った相手はローカルにならない。localhost は常に信頼するので書かない）。
 //
 // -base はサーバを載せるパス。-base /st なら http://localhost:8080/st/ で動く
 // （プロキシは /st を付けたまま転送する。剥がして転送するなら -base は要らない）。
@@ -42,13 +45,14 @@ func main() {
 	port := flag.String("port", "8080", "待ち受けるポート")
 	base := flag.String("base", "", "サーバを載せるパス（/st なら http://host:port/st/ で動く。既定はルート）")
 	addr := flag.String("addr", "", "待ち受けるアドレス（host か host:port。既定は全インターフェース。リバースプロキシの裏なら localhost:8080）")
+	trusted := flag.String("trusted-proxy", "", "信頼する別のマシンのプロキシ（IP か CIDR をカンマ区切り。localhost は常に信頼するので書かない）")
 	export := flag.Bool("export", false, "サーバを起動せず、配布用の認識器を dist/ に書き出して終わる")
 	perClass := flag.Int("per-class", training.CompactPerClass, "-export で 1クラスあたりに残す件数")
 	out := flag.String("out", "", "-export の書き出し先（既定はデータディレクトリの下の dist）")
 	gz := flag.Bool("gzip", false, "-export で圧縮して書く（.gz。焼き込む側向け）")
 	flag.Usage = func() {
 		name := filepath.Base(os.Args[0])
-		fmt.Fprintf(flag.CommandLine.Output(), "使い方: %s [-addr localhost[:8080]] [-port 8080] [-base /st] [データディレクトリ]\n", name)
+		fmt.Fprintf(flag.CommandLine.Output(), "使い方: %s [-addr localhost[:8080]] [-port 8080] [-base /st] [-trusted-proxy 192.168.1.10] [データディレクトリ]\n", name)
 		fmt.Fprintf(flag.CommandLine.Output(), "        %s -export [-out dist] [-gzip] [-per-class %d] [データディレクトリ]\n", name, training.CompactPerClass)
 		flag.PrintDefaults()
 	}
@@ -63,8 +67,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	// -base も先に確かめる（学習データを読み込んでから止めない）
+	// -base と -trusted-proxy も先に確かめる（学習データを読み込んでから止めない）
 	if _, err := training.NormalizeBase(*base); err != nil {
+		log.Fatal(err)
+	}
+	proxies := strings.Split(*trusted, ",")
+	if _, err := training.ParseTrustedProxies(proxies); err != nil {
 		log.Fatal(err)
 	}
 	// -out は**起動した場所からの相対**で受ける（下でデータディレクトリへ移るので、先に絶対パスにする）。
@@ -88,7 +96,7 @@ func main() {
 		}
 		return
 	}
-	log.Fatal(training.ServeWith(training.ServeOptions{Addr: listen, Base: *base}))
+	log.Fatal(training.ServeWith(training.ServeOptions{Addr: listen, Base: *base, TrustedProxies: proxies}))
 }
 
 // listenAddr は -addr と -port から待ち受けるアドレス（host:port）を作る。

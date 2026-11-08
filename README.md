@@ -169,6 +169,10 @@ suteme-training -port 8888 D:/path/to/suteme-data
 同じマシンからならローカル（全部の操作ができる）、他のマシンからは外部（APIタブの設定に従って登録だけ）になる。
 **プロキシにはこのどれかを付けさせること**（nginx は既定で付けないので
 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` が要る）。付けないと全員がローカル扱いになる。
+ヘッダを信じるのは直接つながってきた相手が localhost のときだけ。別のマシンのプロキシを挟むなら
+`-trusted-proxy 192.168.1.10,10.0.0.0/8` のように並べる（本当の接続元を割り出すのに使うだけで、
+そのプロキシを通った相手はローカルにならない。localhost は常に信頼するので書かない）。
+ヘッダを付けずに localhost へつなぐトンネル（`ssh -R` など）はローカル接続に見えるので注意。
 
 ```bash
 suteme-training -addr localhost:8888 -base /st D:/path/to/suteme-data
