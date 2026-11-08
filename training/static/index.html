@@ -1915,9 +1915,15 @@ async function trainFromHistory() {
       (data.strips ? ' ＋ 盤の縁 ' + data.strips + '本（1マスずれの判定用）' : '') +
       (data.orient ? ' ＋ 向き照合 ' + data.orient + '件（配布用）' : '');
     // NN を回していない場合、比較用 SFEN は古いモデルの出力になる
-    if (data.nn_stale) {
-      html += '<br><span style="color:#888">NN（比較用）は学習していないので ' +
-        (data.model_file || 'NN モデル') + ' は古いままです。</span>';
+    const modelName = data.model_file || 'NN モデル';
+    if (data.nn_busy) {
+      html += '<br><span style="color:#888">NN（比較用）は別の学習が回している最中なので、今回は学習していません（' +
+        modelName + ' は古いままです）。</span>';
+    } else if (data.nn_stale && data.nn) {
+      html += '<br><span style="color:#888">NN（比較用）の学習中に学習データが更新されたので、' +
+        modelName + ' は学習データより少し古くなっています。</span>';
+    } else if (data.nn_stale) {
+      html += '<br><span style="color:#888">NN（比較用）は学習していないので ' + modelName + ' は古いままです。</span>';
     }
     if (ngList.length > 0) {
       html += '<br><span style="color:#ff8080">失敗 ' + ngList.length + '件: ' +

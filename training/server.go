@@ -169,6 +169,14 @@ var (
 	orientFile = suteme.DefaultOrientFile
 	modelLock  sync.RWMutex
 	historyMu  sync.RWMutex
+	// trainMu は学習データ（training_data・帯・向き照合）の読み込み → マージ → 保存を 1 本ずつ通す。
+	// 配布用の書き出しもこれを持つ（作り直している途中の組み合わせを書き出さない）
+	trainMu sync.Mutex
+	// nnMu は NN の学習を 1 本だけにする（数分〜数十分かかるので trainMu とは分ける）
+	nnMu sync.Mutex
+	// dataGen は学習データを保存した回数（modelLock で守る）。NN の学習中に学習データが
+	// 更新されたかを見て、できたモデルが古いかを決める
+	dataGen uint64
 )
 
 // Serve はラベリング・学習用のWebサーバを起動する
@@ -1125,7 +1133,11 @@ func handleExport(w http.ResponseWriter, r *http.Request) {
 		req.PerClass = CompactPerClass
 	}
 
+	// 学習と同時に走らせない（学習データと帯が作り直されている途中の組み合わせを書き出さない。
+	// 書き出しどうしも、前回の分を消してから書くので重ねない）
+	trainMu.Lock()
 	files, err := ExportCompact(req.PerClass)
+	trainMu.Unlock()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -1301,7 +1313,74 @@ func samplesFromRegion(img image.Image, br *suteme.BoardRegion, board string) ([
 // 16605 サンプル（41局面）で 21 分。局面を足すほど線形に伸びる。
 // その 9 分で作られる NN は /api/recognize の比較用 SFEN（sfen_nn）にしか
 // 使われないので、既定から外して明示的に回す形にしてある。
+//
+// **同時に呼ばれても学習データを失わない。** 学習データの読み込み → マージ → 保存と、
+// それに続く k-NN・帯・向き照合の作り直しは `trainMu` で 1 本ずつ通す（`mergeTrainingData`）。
+// ロックが無いと、2 人（タブ 2 つでも）が同時に「学習」を押したとき、後から保存したほうが
+// 先に保存したほうのサンプルを上書きして消していた。
+// NN の学習は数分〜数十分かかるので `trainMu` の外で回し、**同時に回すのは 1 本だけ**（`nnMu`）。
+// 回っている間に NN を頼まれたら、学習データの更新だけをして NN は飛ばす（`nn_busy`）
 func trainAndSave(fresh []suteme.TrainingSample, trainNN bool) (map[string]interface{}, error) {
+	data, gen, res, err := mergeTrainingData(fresh)
+	if err != nil {
+		return nil, err
+	}
+	res["nn"] = trainNN
+
+	// 回さない・回せないときは、既存の NN モデルが学習データより古くなる
+	skipNN := func() (map[string]interface{}, error) {
+		// **既存の NN モデルは残るが、学習データより古くなる。**
+		// 比較用 SFEN を「今の学習データの NN」だと誤読させないための印
+		modelLock.Lock()
+		nnStale = model != nil
+		res["nn_stale"] = nnStale
+		modelLock.Unlock()
+		// 画面にファイル名を出すのはここから渡す。
+		// **UI 側に名前を書かないこと**（版が上がると嘘になる。実際
+		// v6 になっても「model_v3.json は古いままです」と出ていた）
+		res["model_file"] = modelFile
+		return res, nil
+	}
+	if !trainNN {
+		logger().Info("Training data updated, NN training skipped", "samples", len(data.Samples))
+		return skipNN()
+	}
+	if !nnMu.TryLock() {
+		res["nn_busy"] = true
+		logger().Info("Training data updated, NN training already running", "samples", len(data.Samples))
+		return skipNN()
+	}
+	defer nnMu.Unlock()
+
+	// クラスバランス調整してから学習
+	balanced := BalanceData(data.Samples)
+	res["balanced"] = len(balanced)
+	res["distribution"] = ClassDistribution(balanced)
+	logger().Info("Training", "raw", len(data.Samples), "balanced", len(balanced))
+
+	m := Train(&suteme.TrainingData{Samples: balanced})
+	SaveModel(modelFile, m)
+
+	modelLock.Lock()
+	model = m
+	// 学習している間に別の学習が学習データを更新していれば、このモデルはもう古い
+	nnStale = gen != dataGen
+	res["nn_stale"] = nnStale
+	modelLock.Unlock()
+	res["model_file"] = modelFile
+
+	logger().Info("Training complete, model saved", "file", modelFile)
+
+	return res, nil
+}
+
+// mergeTrainingData は既存の学習データに fresh をマージして保存し、k-NN・帯・向き照合を作り直す。
+// **`trainMu` を持ったまま全部を通す**（trainAndSave）。戻り値は保存した学習データ・
+// その世代（`dataGen`）・画面に返す結果
+func mergeTrainingData(fresh []suteme.TrainingSample) (*suteme.TrainingData, uint64, map[string]interface{}, error) {
+	trainMu.Lock()
+	defer trainMu.Unlock()
+
 	// 既存の学習データを読み込む（v4 が無ければ旧版から引き継ぐ）
 	var existing []suteme.TrainingSample
 	if e, path := loadExistingTrainingData(); e != nil {
@@ -1328,21 +1407,24 @@ func trainAndSave(fresh []suteme.TrainingSample, trainNN bool) (map[string]inter
 	}
 
 	if len(data.Samples) == 0 {
-		return nil, fmt.Errorf("学習データがありません")
+		return nil, 0, nil, fmt.Errorf("学習データがありません")
 	}
 
 	// 学習データを保存（生データ全件）。**これに失敗したら先へ進まない。**
 	// ラベル付けした正解が消えたのに「学習完了」と出るのが一番まずい
 	if err := suteme.SaveTrainingData(dataFile, &data); err != nil {
-		return nil, fmt.Errorf("学習データを保存できませんでした: %w", err)
+		return nil, 0, nil, fmt.Errorf("学習データを保存できませんでした: %w", err)
 	}
 
 	// k-NN は生データから即再構築（学習不要）
-	if kn := suteme.NewKNN(data.Samples); kn != nil {
-		modelLock.Lock()
+	kn := suteme.NewKNN(data.Samples)
+	modelLock.Lock()
+	if kn != nil {
 		knn = kn
-		modelLock.Unlock()
 	}
+	dataGen++
+	gen := dataGen
+	modelLock.Unlock()
 
 	// 盤の縁の帯（1マス滑りの判定器）も作り直す。
 	// **選んだ局面ではなく確認済みの全局面から毎回ゼロで作る**
@@ -1374,41 +1456,8 @@ func trainAndSave(fresh []suteme.TrainingSample, trainNN bool) (map[string]inter
 		"duplicates": duplicates,
 		// 分布は生データから出す。NN を回さない場合も学習データの中身は見たい
 		"distribution": ClassDistribution(data.Samples),
-		"nn":           trainNN,
 	}
-
-	if !trainNN {
-		// **既存の NN モデルは残るが、学習データより古くなる。**
-		// 比較用 SFEN を「今の学習データの NN」だと誤読させないための印
-		modelLock.Lock()
-		nnStale = model != nil
-		modelLock.Unlock()
-		res["nn_stale"] = nnStale
-		// 画面にファイル名を出すのはここから渡す。
-		// **UI 側に名前を書かないこと**（版が上がると嘘になる。実際
-		// v6 になっても「model_v3.json は古いままです」と出ていた）
-		res["model_file"] = modelFile
-		logger().Info("Training data updated, NN training skipped", "samples", len(data.Samples))
-		return res, nil
-	}
-
-	// クラスバランス調整してから学習
-	balanced := BalanceData(data.Samples)
-	res["balanced"] = len(balanced)
-	res["distribution"] = ClassDistribution(balanced)
-	logger().Info("Training", "raw", len(data.Samples), "balanced", len(balanced))
-
-	m := Train(&suteme.TrainingData{Samples: balanced})
-	SaveModel(modelFile, m)
-
-	modelLock.Lock()
-	model = m
-	nnStale = false
-	modelLock.Unlock()
-
-	logger().Info("Training complete, model saved", "file", modelFile)
-
-	return res, nil
+	return &data, gen, res, nil
 }
 
 // filterByInputSize は入力長が合わないサンプルを取り除き、除いた件数を返す
