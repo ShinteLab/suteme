@@ -165,7 +165,10 @@ suteme-training -port 8888 D:/path/to/suteme-data
 
 リバースプロキシの裏に置くなら `-addr localhost:8888` でループバックだけで待ち受ける（ホストだけなら `-port` のポート）。
 サブパスに載せるなら `-base /st`（`http://localhost:8888/st/` で動く。プロキシは `/st` を付けたまま転送する）。
-プロキシ経由の操作はすべてローカル扱い（学習・削除・設定も可）になるので、認証はプロキシ側で掛けること。
+プロキシ経由の相手は `X-Forwarded-For` / `Forwarded` / `X-Real-IP` が指す接続元で判定する。
+同じマシンからならローカル（全部の操作ができる）、他のマシンからは外部（APIタブの設定に従って登録だけ）になる。
+**プロキシにはこのどれかを付けさせること**（nginx は既定で付けないので
+`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` が要る）。付けないと全員がローカル扱いになる。
 
 ```bash
 suteme-training -addr localhost:8888 -base /st D:/path/to/suteme-data

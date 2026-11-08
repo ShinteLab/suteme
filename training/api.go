@@ -117,14 +117,97 @@ func writeJSONFile(path string, v interface{}) error {
 	return os.Rename(tmp, path)
 }
 
-// isLoopback はリクエスト元がこのマシン自身かを返す
+// isLoopback はリクエスト元がこのマシン自身かを返す。
+//
+// **接続元がループバックでも、プロキシのヘッダが付いていればプロキシ経由とみなし、
+// ヘッダが指す接続元で判定する**（`forwardedLoopback`）。プロキシの裏では接続元が
+// 常にプロキシ＝ループバックになるので、RemoteAddr だけを見ると全員がローカルになり、
+// 学習・削除・設定までプロキシに届いた相手に開いてしまう。
+//
+// **ヘッダを見るのは接続元がループバックのときだけ。** 外から直接届いたリクエストが
+// `X-Forwarded-For: 127.0.0.1` を名乗っても、ローカルにはならない。
 func isLoopback(r *http.Request) bool {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
+	if !loopbackHost(r.RemoteAddr) {
+		return false
 	}
-	ip := net.ParseIP(host)
+	return forwardedLoopback(r.Header)
+}
+
+// loopbackHost は "host:port" か "host" がループバックの IP かを返す
+func loopbackHost(addr string) bool {
+	ip := hostIP(addr)
 	return ip != nil && ip.IsLoopback()
+}
+
+// hostIP は "host:port"・"[v6]:port"・"host"・"v6" から IP を取り出す。
+// Forwarded の値のように引用符で囲まれていても読む。IP でなければ nil
+// （Forwarded の "unknown" や "_hidden" のような伏せ字も nil）
+func hostIP(v string) net.IP {
+	v = strings.Trim(strings.TrimSpace(v), `"`)
+	if ip := net.ParseIP(v); ip != nil {
+		return ip
+	}
+	if host, _, err := net.SplitHostPort(v); err == nil {
+		return net.ParseIP(host)
+	}
+	if strings.HasPrefix(v, "[") && strings.HasSuffix(v, "]") {
+		return net.ParseIP(v[1 : len(v)-1])
+	}
+	return nil
+}
+
+// forwardedLoopback は、プロキシのヘッダが示す接続元がループバックかを返す。
+// ヘッダが 1 つも無ければ（＝プロキシを通っていない）true。
+//
+//   - 接続元を書くヘッダ（`X-Forwarded-For` / `Forwarded` / `X-Real-IP`）があれば、
+//     **そのすべてがループバックを指すときだけ** true。どれか 1 つでもループバック以外か、
+//     読めない値なら false（安全側に倒す）
+//   - `X-Forwarded-For` と `Forwarded` は**右端の値**を見る。右端はいちばん手前の
+//     プロキシが書き足した値で、左側は送り手が好きに書ける
+//     （送り手が `X-Forwarded-For: 127.0.0.1` を付けても、プロキシがその右に本当の接続元を足す）
+//   - 接続元を書かず、プロキシを通った印だけのヘッダ（`X-Forwarded-Host` / `X-Forwarded-Proto`）
+//     しか無ければ、接続元が分からないので false
+//
+// ⚠️ **プロキシがどのヘッダも付けなければ見分けられない**（今までどおり全員がローカルになる）。
+// nginx は既定で付けないので `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` が要る
+func forwardedLoopback(h http.Header) bool {
+	var clients []string
+	if vs := h.Values("X-Forwarded-For"); len(vs) > 0 {
+		clients = append(clients, lastListItem(vs))
+	}
+	if vs := h.Values("Forwarded"); len(vs) > 0 {
+		clients = append(clients, forwardedFor(lastListItem(vs)))
+	}
+	if vs := h.Values("X-Real-IP"); len(vs) > 0 {
+		clients = append(clients, vs[len(vs)-1])
+	}
+	if len(clients) == 0 {
+		// 接続元は書いていないがプロキシを通っている
+		return h.Get("X-Forwarded-Host") == "" && h.Get("X-Forwarded-Proto") == ""
+	}
+	for _, c := range clients {
+		if !loopbackHost(c) {
+			return false
+		}
+	}
+	return true
+}
+
+// lastListItem はカンマ区切りのヘッダ（複数行を含む）の右端の要素を返す
+func lastListItem(vs []string) string {
+	items := strings.Split(strings.Join(vs, ","), ",")
+	return strings.TrimSpace(items[len(items)-1])
+}
+
+// forwardedFor は Forwarded（RFC 7239）の要素 1 つから for= の値を返す。無ければ ""
+func forwardedFor(elem string) string {
+	for pair := range strings.SplitSeq(elem, ";") {
+		k, v, ok := strings.Cut(strings.TrimSpace(pair), "=")
+		if ok && strings.EqualFold(strings.TrimSpace(k), "for") {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }
 
 // externalAllowed はループバック以外から叩いてよいパスかを返す

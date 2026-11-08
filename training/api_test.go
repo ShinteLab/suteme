@@ -418,6 +418,108 @@ func TestAccessControl(t *testing.T) {
 	}
 }
 
+// プロキシの裏では接続元が常にループバックになる。ヘッダが指す接続元で判定すること
+func TestIsLoopbackBehindProxy(t *testing.T) {
+	const local, remote = "127.0.0.1:5000", "192.168.1.50:5000"
+	cases := []struct {
+		name   string
+		addr   string
+		header map[string][]string
+		want   bool
+	}{
+		{"ヘッダが無いループバックはローカル", local, nil, true},
+		{"IPv6 のループバックもローカル", "[::1]:5000", nil, true},
+		{"外からはローカルでない", remote, nil, false},
+		// 外から直接届いたものはヘッダを信じない
+		{"外から X-Forwarded-For で 127.0.0.1 を名乗ってもローカルにならない", remote,
+			map[string][]string{"X-Forwarded-For": {"127.0.0.1"}}, false},
+		{"外から X-Real-IP で名乗っても同じ", remote,
+			map[string][]string{"X-Real-IP": {"127.0.0.1"}}, false},
+		// プロキシ経由
+		{"プロキシ経由の外の相手はローカルでない", local,
+			map[string][]string{"X-Forwarded-For": {"203.0.113.5"}}, false},
+		{"同じマシンからプロキシ経由ならローカル", local,
+			map[string][]string{"X-Forwarded-For": {"127.0.0.1"}}, true},
+		{"送り手が左に 127.0.0.1 を書いても右端（プロキシが足した値）で見る", local,
+			map[string][]string{"X-Forwarded-For": {"127.0.0.1, 203.0.113.5"}}, false},
+		{"複数行の X-Forwarded-For も右端で見る", local,
+			map[string][]string{"X-Forwarded-For": {"127.0.0.1", "203.0.113.5"}}, false},
+		{"Forwarded の for= で見る", local,
+			map[string][]string{"Forwarded": {"for=203.0.113.5;proto=https"}}, false},
+		{"Forwarded の IPv6（引用符・ポートつき）", local,
+			map[string][]string{"Forwarded": {`for="[::1]:4711";proto=http`}}, true},
+		{"Forwarded は右端の要素で見る", local,
+			map[string][]string{"Forwarded": {"for=127.0.0.1, for=203.0.113.5"}}, false},
+		{"Forwarded の伏せ字は外として扱う", local,
+			map[string][]string{"Forwarded": {"for=unknown"}}, false},
+		{"Forwarded に for= が無ければ外", local,
+			map[string][]string{"Forwarded": {"proto=https"}}, false},
+		{"X-Real-IP で見る", local,
+			map[string][]string{"X-Real-IP": {"203.0.113.5"}}, false},
+		{"どれか 1 つでも外を指せば外", local,
+			map[string][]string{"X-Real-IP": {"127.0.0.1"}, "X-Forwarded-For": {"203.0.113.5"}}, false},
+		{"読めない値は外", local,
+			map[string][]string{"X-Forwarded-For": {"garbage"}}, false},
+		{"空の X-Forwarded-For は外", local,
+			map[string][]string{"X-Forwarded-For": {""}}, false},
+		{"接続元を書かないプロキシの印だけなら外", local,
+			map[string][]string{"X-Forwarded-Proto": {"https"}}, false},
+		{"X-Forwarded-Host だけでも外", local,
+			map[string][]string{"X-Forwarded-Host": {"example.com"}}, false},
+		{"接続元がローカルなら印があってもローカル", local,
+			map[string][]string{"X-Forwarded-For": {"::1"}, "X-Forwarded-Proto": {"https"}}, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/api/trainhistory", nil)
+			r.RemoteAddr = c.addr
+			for k, vs := range c.header {
+				for _, v := range vs {
+					r.Header.Add(k, v)
+				}
+			}
+			if got := isLoopback(r); got != c.want {
+				t.Errorf("isLoopback = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// プロキシ経由の外の相手には、ローカル限定の操作を開かない
+func TestAccessControlBehindProxy(t *testing.T) {
+	resetSettings(t)
+	settingsMu.Lock()
+	settings = APISettings{Enabled: true, External: true, Token: "secret"}
+	settingsMu.Unlock()
+
+	h := withAccessControl(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+	}))
+	call := func(path, xff, token string) int {
+		r := httptest.NewRequest(http.MethodPost, path, nil)
+		r.RemoteAddr = "127.0.0.1:5000" // 接続元はプロキシ
+		r.Header.Set("X-Forwarded-For", xff)
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	if got := call("/api/trainhistory", "203.0.113.5", "secret"); got != http.StatusNotFound {
+		t.Errorf("プロキシ経由の外の相手が学習を叩けた: code = %d, want 404", got)
+	}
+	if got := call("/api/register", "203.0.113.5", ""); got != http.StatusUnauthorized {
+		t.Errorf("プロキシ経由の外の相手がトークン無しで登録できた: code = %d, want 401", got)
+	}
+	if got := call("/api/register", "203.0.113.5", "secret"); got != http.StatusTeapot {
+		t.Errorf("プロキシ経由でもトークンが合えば登録できる: code = %d, want 418", got)
+	}
+	if got := call("/api/trainhistory", "127.0.0.1", ""); got != http.StatusTeapot {
+		t.Errorf("同じマシンからプロキシ経由で学習できない: code = %d, want 418", got)
+	}
+}
+
 // /api/status は素性を外部にばらまかない
 func TestStatusHidesDetailsWithoutToken(t *testing.T) {
 	chdirTemp(t)

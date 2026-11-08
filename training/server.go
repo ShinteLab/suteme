@@ -193,9 +193,12 @@ type ServeOptions struct {
 
 // ServeWith は Serve と同じサーバを、待ち受けるアドレスと置き場所を選んで起動する。
 //
-// ⚠️ **プロキシ経由のリクエストはすべてループバックから来たように見える**（接続元はプロキシ）。
-// アクセス制御（withAccessControl）はループバックを素通しにするので、学習・削除・設定を含む
-// 全部の操作がプロキシに届いた相手に開く。**認証はプロキシ側で掛けること。**
+// プロキシ経由のリクエストは接続元がプロキシ＝ループバックになるので、アクセス制御
+// （withAccessControl）は**プロキシのヘッダ（X-Forwarded-For / Forwarded / X-Real-IP）が指す
+// 接続元**で判定する（isLoopback）。同じマシンから見ている人だけがローカルで、他のマシンからは
+// 外部（/api/status と /api/register だけ。APIタブの外部公開とトークンに従う）になる。
+// ⚠️ **プロキシがどのヘッダも付けなければ見分けられず、全員がローカルになる。**
+// nginx は既定で付けないので proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; を書くこと
 func ServeWith(o ServeOptions) error {
 	addr := o.Addr
 	base, err := NormalizeBase(o.Base)
@@ -272,7 +275,7 @@ func ServeWith(o ServeOptions) error {
 
 	// 既定（Serve）ではリスナを全インターフェースで張り、外部公開のオン/オフは
 	// リクエストごとに判定する（トグルが再起動なしで即時に効く）。
-	// ループバックだけで張ると、外部公開のトグルは意味を持たない（外から直接届かない）
+	// ループバックだけで張ると、外から直接は届かない（外部公開のトグルが効くのはプロキシ経由の相手だけ）
 	if host == "" {
 		host = "localhost"
 	}
