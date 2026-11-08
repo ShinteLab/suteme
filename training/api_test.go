@@ -419,7 +419,7 @@ func TestAccessControl(t *testing.T) {
 }
 
 // プロキシの裏では接続元が常にループバックになる。ヘッダが指す接続元で判定すること
-func TestIsLoopbackBehindProxy(t *testing.T) {
+func TestIsLocalBehindProxy(t *testing.T) {
 	const local, remote = "127.0.0.1:5000", "192.168.1.50:5000"
 	cases := []struct {
 		name   string
@@ -478,8 +478,8 @@ func TestIsLoopbackBehindProxy(t *testing.T) {
 					r.Header.Add(k, v)
 				}
 			}
-			if got := isLoopback(r); got != c.want {
-				t.Errorf("isLoopback = %v, want %v", got, c.want)
+			if got := isLocal(r); got != c.want {
+				t.Errorf("isLocal = %v, want %v", got, c.want)
 			}
 		})
 	}
