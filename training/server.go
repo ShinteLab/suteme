@@ -36,6 +36,8 @@ type session struct {
 	// 保存時にそのまま履歴へ移す。**画面から送られた値を保存時に受け取る形に
 	// しないこと**（保存の直前に人が引き直しても追随しないため）
 	BoundsBy string
+	// lastUsed は最後に触った時刻（mu で守る）。古いものから消す（session.go）
+	lastUsed time.Time
 }
 
 const (
@@ -464,15 +466,13 @@ func handleAnalyze(w http.ResponseWriter, r *http.Request) {
 	result := suteme.Analyze(img)
 	boardImg := result.DrawBoard(img)
 
-	id := newID()
-	mu.Lock()
-	sessions[id] = &session{
+	sess := &session{
 		Original: img,
 		Result:   result,
 		BoardImg: boardImg,
 		BoundsBy: BoundsByDetect,
 	}
-	mu.Unlock()
+	id := addSession(sess)
 
 	hasBoard := result.Board != nil
 	confidence := 0.0
@@ -500,7 +500,7 @@ func handleAnalyze(w http.ResponseWriter, r *http.Request) {
 	if hasBoard && confidence >= 0.5 {
 		// 色分けと駒種候補は同じ判断から出す（predictCells のコメント参照）
 		mu.RLock()
-		cats, sug := predictCells(sessions[id])
+		cats, sug := predictCells(sess)
 		mu.RUnlock()
 		if cats != nil {
 			resp["categories"] = cats
@@ -535,13 +535,12 @@ func handleImage(w http.ResponseWriter, r *http.Request) {
 
 	id, typ := parts[0], parts[1]
 
-	mu.RLock()
-	s, ok := sessions[id]
-	mu.RUnlock()
+	s, ok := getSession(id)
 	if !ok {
 		// 表示済みの画像が消えるときの原因はここ（セッションが無い＝
-		// サーバを再起動した等）。黙って 404 を返すと画面からは
-		// 「解析が消えた」としか見えないのでログに残す
+		// サーバを再起動した・古いので消した等。session.go）。黙って 404 を返すと
+		// 画面からは「解析が消えた」としか見えないのでログに残す
+		// （画像は <img> が読むので 404 のまま。説明は画面の imageFailed が出す）
 		logger().Warn("image: unknown session", "id", id, "type", typ)
 		http.NotFound(w, r)
 		return
@@ -580,9 +579,7 @@ func handleCell(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	mu.RLock()
-	s, ok := sessions[id]
-	mu.RUnlock()
+	s, ok := getSession(id)
 	if !ok || s.Result.Board == nil {
 		logger().Warn("cell: unknown session", "id", id, "row", row, "col", col)
 		http.NotFound(w, r)
@@ -725,11 +722,9 @@ func handleSaveSession(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	mu.RLock()
-	s, ok := sessions[req.Session]
-	mu.RUnlock()
+	s, ok := getSession(req.Session)
 	if !ok || s.Original == nil {
-		http.NotFound(w, r)
+		sessionGone(w, req.Session)
 		return
 	}
 
@@ -981,6 +976,7 @@ func handleSetBoard(w http.ResponseWriter, r *http.Request) {
 	mu.Lock()
 	s, ok := sessions[req.Session]
 	if ok {
+		s.lastUsed = sessionNow() // 触った（getSession と同じ。ここは書き換えるので mu を持ったまま）
 		// **人が引いた枠も格子線へ寄せる（`SnapToGrid`）。**
 		// 学習も検出も同じ一点で切り出す、というのがこの画面の前提なので、
 		// ここだけ手加減した枠を通すと**同じ盤なのに引き方で結果が変わる**
@@ -997,7 +993,7 @@ func handleSetBoard(w http.ResponseWriter, r *http.Request) {
 	mu.Unlock()
 
 	if !ok {
-		http.NotFound(w, r)
+		sessionGone(w, req.Session)
 		return
 	}
 
@@ -1492,10 +1488,12 @@ func handleRecognize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	mu.RLock()
-	s, ok := sessions[req.Session]
-	mu.RUnlock()
-	if !ok || s.Result.Board == nil {
+	s, ok := getSession(req.Session)
+	if !ok {
+		sessionGone(w, req.Session)
+		return
+	}
+	if s.Result.Board == nil {
 		http.NotFound(w, r)
 		return
 	}
