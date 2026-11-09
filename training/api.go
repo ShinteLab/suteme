@@ -6,11 +6,12 @@ package training
 // 通すと MergeSamples が畳んだサンプルは履歴を消しても残る）なので、
 // 書き込み口を開けるにあたっての約束を 3 つ置いてある。
 //
-//   - **ループバック以外から触れるのは /api/status と /api/register だけ。**
-//     学習 (/api/trainhistory)・削除・セッション系は公開設定に関わらず
-//     常にループバック限定。トークンが漏れても被害を「不正なデータが
-//     1 件増える」に閉じ込めるため
-//   - **ループバックは認証免除。** 同じサーバが配信している UI (static/index.html)
+//   - **API 登録の設定で外に開くのは /api/status と /api/register だけ。**
+//     学習 (/api/trainhistory)・削除・セッション系はこの設定では開かない。
+//     トークンが漏れても被害を「不正なデータが 1 件増える」に閉じ込めるため。
+//     画面ごと外に開くのは別の設定（UIExternal）で、そちらでも管理の操作
+//     （削除・配布用の書き出し・設定。adminOnly）はこのマシンからだけ
+//   - **このマシンからは認証免除。** 同じサーバが配信している UI (static/index.html)
 //     が 9 箇所で素の fetch を投げているので、ここを縛ると画面が全滅する。
 //     守りたいのは LAN の他人であってローカルのプロセスではない
 //   - **API 経由のデータは未確認 (Verified=false) として入る。** 画像と SFEN の
@@ -59,6 +60,10 @@ type APISettings struct {
 	External bool `json:"external"`
 	// Token: Bearer トークン。空なら要求しない（ループバックには元々要求しない）
 	Token string `json:"token"`
+	// UIExternal: 画面（とその操作）をこのマシンの外にも開くか。**既定はオフ。**
+	// 開いても管理の操作（`adminOnly`）はこのマシンからだけ。誰が来たかは見ないので、
+	// 届く範囲は LAN やプロキシ（認証）で絞る。API 登録（External / Enabled / Token）とは別
+	UIExternal bool `json:"ui_external"`
 }
 
 var (
@@ -130,8 +135,25 @@ func hasValidToken(r *http.Request, token string) bool {
 	return strings.HasPrefix(h, "Bearer ") && strings.TrimPrefix(h, "Bearer ") == token
 }
 
+// adminOnly は、画面を外に開いてもこのマシンからだけ許す管理の操作かを返す。
+//
+//   - **削除（DELETE）すべて**: 履歴の局面・負例・評価の記録。手で付けた正解は作り直せない
+//   - **配布用の書き出し**（`/api/export`）: サーバのファイルを書き換え、書き出した学習データは盤の画像を配るのとほぼ同じ
+//   - **API タブの設定**（`/api/settings`）: 開くと、外の人が自分で公開範囲を広げられる。トークンも見える
+func adminOnly(r *http.Request) bool {
+	return r.Method == http.MethodDelete || r.URL.Path == "/api/settings" || r.URL.Path == "/api/export"
+}
+
+// adminOnlyMessage は管理の操作を外から頼まれたときの説明
+const adminOnlyMessage = "この操作はサーバのマシンからだけできます"
+
 // withAccessControl はこのマシン以外からのアクセスを絞る（isLocal。プロキシ経由はヘッダが指す接続元で見る）。
-// このマシンからは素通し（同じサーバが配信している UI が認証を持たないため）
+// このマシンからは素通し（同じサーバが配信している UI が認証を持たないため）。
+//
+// このマシン以外からは:
+//   - `/api/status` と `/api/register` は API 登録の設定（External / Enabled / Token）に従う
+//   - それ以外は、画面を外に開いていれば（UIExternal）通す。ただし管理の操作（`adminOnly`）は 403
+//   - 開いていなければ 404（存在自体を伏せる）
 func withAccessControl(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if isLocal(r) {
@@ -139,8 +161,20 @@ func withAccessControl(next http.Handler) http.Handler {
 			return
 		}
 		s := currentSettings()
-		// 公開していない・許可されていないパスは、存在自体を伏せる
-		if !s.External || !externalAllowed(r.URL.Path) {
+		if !externalAllowed(r.URL.Path) {
+			if !s.UIExternal {
+				http.NotFound(w, r)
+				return
+			}
+			if adminOnly(r) {
+				http.Error(w, adminOnlyMessage, http.StatusForbidden)
+				return
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
+		// 公開していなければ、存在自体を伏せる
+		if !s.External {
 			http.NotFound(w, r)
 			return
 		}
@@ -204,6 +238,7 @@ func handleSettings(w http.ResponseWriter, r *http.Request) {
 			// 未発行なら発行する。Regenerate は発行し直し
 			UseToken   bool `json:"use_token"`
 			Regenerate bool `json:"regenerate"`
+			UIExternal bool `json:"ui_external"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			httpJSONError(w, http.StatusBadRequest, err.Error())
@@ -212,6 +247,7 @@ func handleSettings(w http.ResponseWriter, r *http.Request) {
 		s := currentSettings()
 		s.Enabled = req.Enabled
 		s.External = req.External
+		s.UIExternal = req.UIExternal
 		switch {
 		case !req.UseToken:
 			s.Token = ""
@@ -222,12 +258,31 @@ func handleSettings(w http.ResponseWriter, r *http.Request) {
 			httpJSONError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		logger().Info("API settings", "enabled", s.Enabled, "external", s.External, "token", s.Token != "")
+		logger().Info("API settings", "enabled", s.Enabled, "external", s.External, "token", s.Token != "", "ui_external", s.UIExternal)
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(s)
 	default:
 		http.Error(w, "GET or POST", http.StatusMethodNotAllowed)
 	}
+}
+
+// handleAccess は、この画面を開いている相手がこのマシンからか（＝管理の操作ができるか）を返す。
+// 画面は外から開かれていたら、管理の操作（削除・配布用の書き出し・API タブ）を出さない
+func handleAccess(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]bool{"local": isLocal(r)})
+}
+
+// SavedFromLocal は、このマシンから保存した局面の `HistoryEntry.SavedFrom`
+const SavedFromLocal = "local"
+
+// savedFrom は保存した接続元を返す（このマシンなら "local"、外ならその IP。分からなければ "unknown"）。
+// ユーザを作らないので、**誰が入力したかの代わりの手掛かり**として履歴に残す
+func savedFrom(r *http.Request) string {
+	if isLocal(r) {
+		return SavedFromLocal
+	}
+	return clientString(r)
 }
 
 func newToken() string {
@@ -350,6 +405,7 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 		Source:      SourceAPI,
 		Verified:    false,
 		Hash:        hash,
+		SavedFrom:   savedFrom(r),
 	}
 	h.Entries = append([]HistoryEntry{entry}, h.Entries...)
 	saveHistoryFile(h)

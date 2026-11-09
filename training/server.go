@@ -111,6 +111,10 @@ type HistoryEntry struct {
 	// 変わるので当てにならず、同じ放送でも実盤・大盤・ゲーム画面は別の見た目）。
 	// 空なら未判定で、`coverage.go` が署名から候補を出すだけ
 	Look string `json:"look,omitempty"`
+	// SavedFrom は**最後に保存した接続元**（このマシンなら "local"、外ならその IP。`savedFrom`）。
+	// ユーザ（アカウント）を作らないので、誤った入力を辿るときの代わりの手掛かり。
+	// API 登録なら送り手の接続元。空ならこの欄ができる前（2026-11-09）に保存したもの
+	SavedFrom string `json:"saved_from,omitempty"`
 }
 
 // IsVerified は学習に使ってよいエントリかを返す。
@@ -295,6 +299,7 @@ func ServeWith(o ServeOptions) error {
 	mux.HandleFunc("/api/settings", handleSettings)
 	mux.HandleFunc("/api/register", handleRegister)
 	mux.HandleFunc("/api/version", handleVersion)
+	mux.HandleFunc("/api/access", handleAccess)
 
 	// 既定（Serve）ではリスナを全インターフェースで張り、外部公開のオン/オフは
 	// リクエストごとに判定する（トグルが再起動なしで即時に効く）。
@@ -788,6 +793,8 @@ func handleSaveSession(w http.ResponseWriter, r *http.Request) {
 		// 見た目の判定は人が付けたもので、保存し直しても失わせない
 		// （持ち駒・手番を引き継ぐのと同じ理由。`mergeSFEN` の項）
 		Look: prev.Look,
+		// 最後に保存した接続元（ユーザを作らないので、誰が入力したかの代わり）
+		SavedFrom: savedFrom(r),
 	}
 	if overwrite && prev.Source != "" {
 		entry.Source = prev.Source

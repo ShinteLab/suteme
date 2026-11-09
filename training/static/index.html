@@ -178,6 +178,9 @@ body { font-family: "Segoe UI", sans-serif; background: #1a1a2e; color: #eee; pa
 .count-warn { color: #d00000 !important; font-weight: bold; }
 .cell-preview { width: 64px; height: 64px; object-fit: contain; border: 1px solid #333; border-radius: 4px; vertical-align: middle; margin-right: 8px; }
 .tab-bar { display: flex; gap: 4px; max-width: var(--page-width); margin: 0 auto 16px; border-bottom: 2px solid #2a3a5e; }
+/* 管理の操作（削除・配布用の書き出し・API タブ）。外から開いた画面では出さない（サーバも 403 で断る）。
+   body.remote はページを開いたときに api/access で決める */
+body.remote .admin-only { display: none !important; }
 .tab-btn {
   background: none; border: none; color: #888; padding: 8px 24px;
   font-size: 14px; font-weight: 600; cursor: pointer;
@@ -230,7 +233,7 @@ body { font-family: "Segoe UI", sans-serif; background: #1a1a2e; color: #eee; pa
   <button class="tab-btn" id="tab-btn-history" onclick="switchTab('history')">履歴</button>
   <button class="tab-btn" id="tab-btn-look" onclick="switchTab('look')">見た目</button>
   <button class="tab-btn" id="tab-btn-eval" onclick="switchTab('eval')">評価</button>
-  <button class="tab-btn" id="tab-btn-api" onclick="switchTab('api')">API</button>
+  <button class="tab-btn admin-only" id="tab-btn-api" onclick="switchTab('api')">API</button>
   <span class="app-version" id="app-version"></span>
 </div>
 
@@ -331,8 +334,7 @@ body { font-family: "Segoe UI", sans-serif; background: #1a1a2e; color: #eee; pa
     </label>
     <div style="font-size:11px;color:#777;margin:-6px 0 12px 24px">
       オフなら 127.0.0.1 からのみ。オンにしても外から触れるのは
-      <code>/api/status</code> と <code>/api/register</code> だけで、
-      学習・削除・セッション系は常にローカル限定です。
+      <code>/api/status</code> と <code>/api/register</code> だけです。
     </div>
 
     <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-bottom:8px">
@@ -346,6 +348,12 @@ body { font-family: "Segoe UI", sans-serif; background: #1a1a2e; color: #eee; pa
       </div>
       <div style="font-size:11px;color:#777;margin-top:4px">ローカルからのアクセスには要求しません（この画面が動かなくなるため）。</div>
     </div>
+
+    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:14px 0 0;padding-top:12px;border-top:1px solid #2a3a5e"
+      title="オンにすると、このマシン以外からも画面を開いて解析・入力・保存・学習・評価ができます。削除・配布用の書き出し・API タブはこのマシンからだけです。誰が来たかは見ないので、届く範囲は LAN やプロキシで絞ってください">
+      <input type="checkbox" id="api-ui-external" style="width:16px;height:16px;accent-color:#2d6a4f">
+      <span style="font-size:13px;color:#eee">画面をこのマシンの外にも公開する</span>
+    </label>
 
     <div style="display:flex;gap:8px;align-items:center;margin-top:12px">
       <button onclick="saveApiSettings()" style="font-size:12px;background:#2d6a4f;color:#eee;border:none;padding:6px 14px;border-radius:4px;cursor:pointer;font-weight:600">設定を保存</button>
@@ -402,7 +410,7 @@ Authorization: Bearer &lt;token&gt;   ※トークンを要求する設定のと
   <!-- 配布用の書き出し。**学習データ全件は配れない**（114MB・1局面 1.2秒・
        並べ直せば盤の絵になる）ので、クラスごとに間引いたものを dist/ に出す。
        手元の全件を上書きしないよう、名前は正式名のままディレクトリで分ける -->
-  <div style="margin-top:14px;padding-top:12px;border-top:1px solid #2a3a5e">
+  <div class="admin-only" style="margin-top:14px;padding-top:12px;border-top:1px solid #2a3a5e">
     <div style="font-weight:bold;margin-bottom:4px">配布用に書き出す</div>
     <div style="font-size:12px;color:#888;margin-bottom:8px">
       学習データを 1クラスあたりの件数まで間引いて <code>dist/</code> に出します
@@ -1712,6 +1720,7 @@ async function loadApiSettings() {
   document.getElementById('api-enabled').checked = !!s.enabled;
   document.getElementById('api-external').checked = !!s.external;
   document.getElementById('api-usetoken').checked = !!s.token;
+  document.getElementById('api-ui-external').checked = !!s.ui_external;
   showToken(s.token || '');
   refreshApiInfo();
 }
@@ -1732,6 +1741,7 @@ async function saveApiSettings(regenerate) {
     external: document.getElementById('api-external').checked,
     use_token: document.getElementById('api-usetoken').checked,
     regenerate: !!regenerate,
+    ui_external: document.getElementById('api-ui-external').checked,
   };
   const el = document.getElementById('api-status');
   const res = await fetch('api/settings', {
@@ -1824,7 +1834,7 @@ async function refreshHistory() {
       <span class="hist-check">${done ? '○' : ''}</span>
       <a href="api/history/${e.id}/image" target="_blank" rel="noopener" title="元画像を別ウィンドウで開く（URL に局面 ID が入ります）"><img class="hist-thumb" src="api/history/${e.id}/thumb" loading="lazy" alt=""></a>
       <div style="flex:1;min-width:0">
-        <div style="font-size:11px;color:#888">${idChipHTML(e.id, 'margin-right:6px')}${e.created_at}<span class="hist-look" data-id="${e.id}">${lookBadgeHTML(e.id)}</span>${
+        <div style="font-size:11px;color:#888">${idChipHTML(e.id, 'margin-right:6px')}${e.created_at}${savedFromHTML(e.saved_from)}<span class="hist-look" data-id="${e.id}">${lookBadgeHTML(e.id)}</span>${
           unverified ? ' <span style="color:#f0a030;border:1px solid #6a5320;border-radius:3px;padding:0 4px" title="APIから登録されました。「再入力」で解析タブに読み込んで確認し、保存し直すと学習に使えます">API / 未確認</span>' : ''}</div>
         <div style="font-size:11px;color:#bbb;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:monospace"
              title="${e.sfen}">${e.sfen}</div>
@@ -1832,13 +1842,20 @@ async function refreshHistory() {
       </div>
       <button class="hist-reenter" data-id="${e.id}" title="解析タブに読み込んでラベルを直す"
         style="font-size:11px;background:none;border:1px solid #2a5a6a;color:#4cc9f0;padding:2px 8px;border-radius:3px;cursor:pointer;white-space:nowrap">再入力 ›</button>
-      <button class="hist-del" data-id="${e.id}" title="この局面を削除する"
+      <button class="hist-del admin-only" data-id="${e.id}" title="この局面を削除する"
         style="margin-left:8px;font-size:11px;background:none;border:1px solid #6a2d3a;color:#ff8080;padding:2px 8px;border-radius:3px;cursor:pointer">削除</button>
     </div>`;
   }).join('');
   document.getElementById('hist-select-all').checked = false;
   updateTrainHistoryButton();
   fillHistoryExtras();
+}
+
+// 最後に保存した接続元（ユーザを作らないので、誰が入力したかの代わり）。空はこの欄ができる前の保存
+function savedFromHTML(from) {
+  if (!from) return '';
+  const label = from === 'local' ? 'このマシン' : from;
+  return '<span style="color:#666;margin-left:6px" title="最後に保存した接続元">' + escapeHTML(label) + '</span>';
 }
 
 // 見た目バッジと認識率を、描き終わった一覧に後から差し込む。
@@ -2439,7 +2456,7 @@ async function refreshNegatives() {
         <a href="api/negative/${id}/image" target="_blank" rel="noopener"
           title="${id}（クリックで元画像を別ウィンドウ）"><img src="api/negative/${id}/image"
           style="height:64px;border-radius:3px;display:block;border:1px solid #2a3a5e"></a>
-        <button class="negative-del" data-id="${id}" title="この負例を削除する"
+        <button class="negative-del admin-only" data-id="${id}" title="この負例を削除する"
           style="position:absolute;top:2px;right:2px;font-size:10px;line-height:1;background:#6a2d3a;color:#fff;border:none;padding:2px 4px;border-radius:3px;cursor:pointer">×</button>
         <div style="text-align:center;margin-top:2px">${idChipHTML(id)}</div>
       </div>`).join('');
@@ -2813,7 +2830,7 @@ async function refreshEvaluations() {
       ${rateCell(r.manual)}${rateCell(r.auto)}${rateCell(r.manual_holdout)}${rateCell(r.auto_holdout)}
       ${rateCell(r.manual_look)}
       ${negativeCell(r.negative)}
-      <td><button class="eval-del" data-id="${r.id}" title="この記録を削除する"
+      <td><button class="eval-del admin-only" data-id="${r.id}" title="この記録を削除する"
         style="font-size:11px;background:none;border:1px solid #6a2d3a;color:#ff8080;padding:1px 6px;border-radius:3px;cursor:pointer">×</button></td>
     </tr>`;
   }).join('');
@@ -3005,6 +3022,16 @@ async function runEvaluation() {
     btn.style.opacity = '1';
   }
 }
+
+// このマシンから開いているか。外からなら管理の操作（.admin-only）を出さない。
+// **分からなければ出さない側に倒す**（出しても押せば 403 になるだけだが、押せそうに見せない）
+(async () => {
+  let local = false;
+  try {
+    local = !!(await (await fetch('api/access')).json()).local;
+  } catch (_) {}
+  document.body.classList.toggle('remote', !local);
+})();
 
 // suteme の版（_cmd/version）。コミットはビルド情報があるときだけ（go run では付かないことがある）
 (async () => {
