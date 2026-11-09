@@ -1706,7 +1706,8 @@ async function updateHandSummary() {
 function switchTab(name) {
   for (const t of ['input', 'analyze', 'history', 'look', 'eval', 'api']) {
     document.getElementById('tab-' + t).style.display = name === t ? '' : 'none';
-    document.getElementById('tab-btn-' + t).className = 'tab-btn' + (name === t ? ' active' : '');
+    // className を書き換えない（admin-only など、ほかのクラスが外れる）
+    document.getElementById('tab-btn-' + t).classList.toggle('active', name === t);
   }
   if (name === 'history') refreshHistory();
   if (name === 'look') refreshCoverage();
