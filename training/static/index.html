@@ -754,7 +754,8 @@ function imageFailed(img) {
   const note = document.createElement('div');
   note.className = 'img-error';
   note.textContent = cell ? '画像なし'
-    : '画像を取得できませんでした。サーバを再起動すると解析中の画像は失われます — 入力タブで登録し直してください。';
+    : '画像を取得できませんでした。解析中の画像は、長い時間触っていないか、ほかの画像をたくさん読み込むか、' +
+      'サーバを再起動すると消えます — 入力タブで登録し直してください。';
   img.parentNode.insertBefore(note, img.nextSibling);
 }
 
@@ -914,6 +915,8 @@ async function setBoardRect(x1, y1, x2, y2, { recognize = true, source = 'manual
     // （戻しただけで「人が引いた」に格上げしない）
     body: JSON.stringify({ session: currentSessionId, ...r, by: by !== undefined ? by : 'manual' }),
   });
+  // 解析中の画像がサーバから消えていると 410 が返る（本文に理由が入っている）
+  if (!res.ok) { alert('盤面の指定に失敗しました:\n' + (await res.text())); return false; }
   const data = await res.json();
   if (data.status !== 'ok') { alert('盤面の指定に失敗しました'); return false; }
   document.getElementById('img-board').src =
@@ -2294,6 +2297,11 @@ async function runRecognition() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ session: currentSessionId }),
     });
+    if (res.status === 410) {
+      // 解析中の画像がサーバから消えている。学習データが無いときの案内に流さない
+      out.innerHTML = '<span class="confidence-bad">' + escapeHTML(await res.text()) + '</span>';
+      return;
+    }
     data = await res.json();
   } catch (e) {
     out.innerHTML = '<span class="confidence-bad">認識に失敗しました: ' + e.message + '</span>';

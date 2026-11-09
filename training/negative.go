@@ -223,11 +223,9 @@ func negativeImageFromRequest(w http.ResponseWriter, r *http.Request) (image.Ima
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		return nil, err
 	}
-	mu.RLock()
-	s := sessions[req.Session]
-	mu.RUnlock()
+	s, _ := getSession(req.Session)
 	if s == nil || s.Original == nil {
-		return nil, fmt.Errorf("セッションが見つかりません")
+		return nil, fmt.Errorf("%s", sessionGoneMessage)
 	}
 	return s.Original, nil
 }
