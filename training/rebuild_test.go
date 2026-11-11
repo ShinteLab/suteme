@@ -30,13 +30,21 @@ func TestRebuildTrainingData(t *testing.T) {
 	}
 
 	var all []suteme.TrainingSample
+	used := 0
 	for _, e := range h.Entries {
+		// 未確認（API で届いたまま人が開いていない局面）は学習に入れない。
+		// 履歴タブの「学習」が選ばせないのと同じ
+		if !e.IsVerified() {
+			t.Logf("%s: スキップ (未確認)", e.ID)
+			continue
+		}
 		s, err := samplesFromHistory(e)
 		if err != nil {
 			t.Logf("%s: スキップ (%v)", e.ID, err)
 			continue
 		}
 		all = append(all, s...)
+		used++
 	}
 	all = MergeSamples(all)
 	if len(all) == 0 {
@@ -48,7 +56,7 @@ func TestRebuildTrainingData(t *testing.T) {
 		t.Fatalf("保存に失敗: %v", err)
 	}
 	t.Logf("%s に %d サンプルを書き出しました（%d 局面）",
-		dataFile, len(all), len(h.Entries))
+		dataFile, len(all), used)
 }
 
 // TestRebuildStripData は保存済み局面（data/）から
