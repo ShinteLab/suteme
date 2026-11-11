@@ -492,46 +492,6 @@ func newCellMaskSign(cell image.Image, center, diffBase uint8, sign maskSign) *c
 	}
 }
 
-// pieceBox は駒の外接矩形（cell の座標系）を返す。駒が見つからなければ false。
-//
-// **駒種の照合はこの矩形に切り揃えてから行う（`CellToInput`）。**
-// マスをそのまま潰すと、盤ごとに違う「駒がマスのどこにどの大きさで描かれるか」が
-// そのまま特徴量に乗ってしまい、未知の盤の駒が既知の同じ駒と一致しなくなる。
-func pieceBox(cell image.Image) (image.Rectangle, bool) {
-	if cell == nil {
-		return image.Rectangle{}, false
-	}
-	local := cellBoardColor(cell)
-	m := pieceSideOf(cell, local, local)
-	if m == nil {
-		return image.Rectangle{}, false
-	}
-	top, bottom, ok := m.span()
-	if !ok {
-		return image.Rectangle{}, false
-	}
-	left, right := -1, -1
-	for y := top; y <= bottom; y++ {
-		e := m.edges[y]
-		if e[0] < 0 {
-			continue
-		}
-		if left < 0 || e[0] < left {
-			left = e[0]
-		}
-		if e[1] > right {
-			right = e[1]
-		}
-	}
-	if left < 0 || right <= left {
-		return image.Rectangle{}, false
-	}
-	return image.Rect(
-		m.origin.X+left, m.origin.Y+top,
-		m.origin.X+right+1, m.origin.Y+bottom+1,
-	), true
-}
-
 // span は駒の上端・下端の行を返す。最大幅の pieceExtentFrac 未満の行は
 // 駒の外（ノイズ）と見なす
 func (m *cellMask) span() (top, bottom int, ok bool) {

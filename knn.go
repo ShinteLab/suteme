@@ -219,14 +219,22 @@ func (kn *KNN) nearestEmpty(full [2][]float64, limit float64) float64 {
 	return best
 }
 
-// matchesEmpty はマスが空サンプルと一致するかと、空サンプルへの最近傍の 2 乗距離を返す。pieceDist は駒サンプルへの
-// 最近傍の 2 乗距離（向きを決めた近いほう）。
+// emptyVsPiece は「空サンプルのほうが近い」とみなす倍率。空サンプルへの最近傍が、
+// 駒サンプルへの最近傍のこの倍より近ければ空の側に倒す（`matchesEmpty`）。
 //
-// 一致＝空サンプルへの最近傍が `emptyMatchMax` 未満で、かつ駒サンプルへの最近傍より近い。
-// 空サンプルはマス全体で作ってあるので、こちらも切り揃えない版で測る（`CellToInputFull`）。
-// 空には向きが無いので、そのままと 180 度回した版の近いほうで測る。
+// 空はマス全体、駒はマスの中央で測るので、2 つの距離は同じ尺度ではない。
+// 倍率 1.0 だと初めて見る盤の空マスが駒に化ける（見た目LOO で 空→駒 10。1.5 で 3）。
+// 1.5〜3.0 は同じ成績（`overturnEmpty` の表）。
+const emptyVsPiece = 1.5
+
+// matchesEmpty はマスが空サンプルと一致するかと、空サンプルへの最近傍の 2 乗距離を返す。
+// pieceDist は駒サンプルへの最近傍の 2 乗距離（向きを決めた近いほう）。
+//
+// 一致＝空サンプルへの最近傍が `emptyMatchMax` 未満で、かつ駒サンプルへの最近傍の
+// `emptyVsPiece` 倍より近い。空サンプルはマス全体で作ってあるので、こちらもマス全体で測る
+// （`CellToInputFull`）。空には向きが無いので、そのままと 180 度回した版の近いほうで測る。
 func (kn *KNN) matchesEmpty(cell, rotated image.Image, pieceDist float64) (float64, bool) {
-	limit := math.Min(emptyDistCap, pieceDist)
+	limit := math.Min(emptyDistCap, pieceDist*emptyVsPiece)
 	full := [2][]float64{CellToInputFull(cell), CellToInputFull(rotated)}
 	e := kn.nearestEmpty(full, limit)
 	return e, e < limit

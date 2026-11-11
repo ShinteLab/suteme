@@ -42,28 +42,12 @@ func inputDist(x, y []float64) float64 {
 	return d / emptyDistNorm
 }
 
-// 空マスの照合を外接矩形で切ってはいけない（CellToInputFull）。
-//
-// `pieceBox` は「地色と異なる画素」の外接矩形なので、駒の無いマスでは
-// 木目の縞をどこまで囲むかで矩形が変わる。縁に数px のかけらが出入りしただけで
-// 切り出す幅が変わり、24x24 に引き伸ばすと**ほとんど同じマスなのに別のベクトル**
-// になる。実データでも同じ盤の同じ空マスが 0.936 まで離れていた。
-func TestEmptyMatchIgnoresPieceBox(t *testing.T) {
+// 縁に数 px のかけらが出入りしただけの同じ空マスは、空サンプルと一致すること。
+func TestEmptyMatchIgnoresFragments(t *testing.T) {
 	a := woodCell(40, 46, false)
 	b := woodCell(40, 46, true)
 
-	ba, _ := pieceBox(a)
-	bb, _ := pieceBox(b)
-	if ba == bb {
-		t.Fatalf("外接矩形が同じでは何も測れない: %v", ba)
-	}
-
-	crop := inputDist(CellToInput(a), CellToInput(b))
-	full := inputDist(CellToInputFull(a), CellToInputFull(b))
-	if full >= crop {
-		t.Errorf("マス全体 %.3f が外接矩形 %.3f より遠い（切らないほうが安定するはず）", full, crop)
-	}
-	if full >= emptyMatchMax {
+	if full := inputDist(CellToInputFull(a), CellToInputFull(b)); full >= emptyMatchMax {
 		t.Errorf("マス全体の距離 %.3f が %.2f 以上。空の一致判定が働かない", full, emptyMatchMax)
 	}
 
@@ -78,7 +62,7 @@ func TestEmptyMatchIgnoresPieceBox(t *testing.T) {
 	}
 }
 
-// 駒サンプルの表現は v7 のまま（外接矩形で切る）
+// 駒サンプルは CellToInput（マスの中央）、空サンプルは CellToInputFull（マス全体）
 func TestSampleInputCropsPieces(t *testing.T) {
 	cell := woodCell(40, 46, true)
 	got, want := SampleInput(cell, 0), CellToInput(cell)
