@@ -460,6 +460,12 @@ func classifyCellInfo(cell image.Image, boardColor uint8, emptyMax float64, m Pr
 	if cat == CellEmpty {
 		return overturnEmpty(cell, res, emptyMax, m)
 	}
+	// k-NN なら向きと駒種を一度に求める（`KNN.matchPiece`。答えは下の経路 + `Predict` と同じ）
+	if kn, isKNN := m.(*KNN); isKNN && kn != nil && len(kn.pieces) > 0 {
+		rot := Rotate180(cell)
+		down, top := kn.matchPiece(cell, rot, cat == CellPieceDown)
+		return res.matched(kn, cell, rot, down, top)
+	}
 	om, ok := m.(OrientationMatcher)
 	if !ok {
 		// **推論器が照合できないなら、向き専用の照合データを探す**
@@ -489,6 +495,24 @@ type cellClass struct {
 	byMatch    bool    // 向きを回転照合で決めた
 	cover      float64 // 一次マスクの被覆率（観測用。`CellDebug.Cover`）
 	overturned bool    // 分類器の「空」を照合で駒に戻した（`CellDebug.PieceBy`）
+	// predicted は駒種の推論も済んでいること（k-NN のとき。`KNN.matchPiece`）。
+	// class / conf は `Predict` が返すのと同じ値
+	predicted bool
+	class     int
+	conf      float64
+}
+
+// matched は `KNN.matchPiece` の結果を書き込む（向き・駒種・確信度）。
+func (res cellClass) matched(kn *KNN, cell, rot image.Image, down bool, top nearestTwo) cellClass {
+	res.byMatch, res.cat = true, CellPieceUp
+	ncell, other := cell, rot
+	if down {
+		res.cat = CellPieceDown
+		ncell, other = rot, cell
+	}
+	res.predicted = true
+	res.class, res.conf = kn.predictMatched(ncell, other, top)
+	return res
 }
 
 const (
@@ -542,23 +566,19 @@ func overturnEmpty(cell image.Image, res cellClass, emptyMax float64, m Predicto
 	if res.cover != coverUnmeasured && res.cover < emptyMax*overturnCoverFrac {
 		return res
 	}
+	if len(kn.pieces) == 0 {
+		return res
+	}
 	rot := Rotate180(cell)
-	up := kn.PieceDistance(cell)
-	down := kn.PieceDistance(rot)
-	pd := math.Min(up, down)
-	if pd/emptyDistNorm > overturnPieceMax {
+	down, top := kn.matchPiece(cell, rot, false)
+	if top.d1/emptyDistNorm > overturnPieceMax {
 		return res
 	}
-	if _, empty := kn.matchesEmpty(cell, rot, pd); empty {
+	if _, empty := kn.matchesEmpty(cell, rot, top.d1); empty {
 		return res
 	}
-	res.byMatch, res.overturned = true, true
-	if up <= down {
-		res.cat = CellPieceUp
-	} else {
-		res.cat = CellPieceDown
-	}
-	return res
+	res.overturned = true
+	return res.matched(kn, cell, rot, down, top)
 }
 
 // RecognizeBoard は盤面全体を認識してSFENを返す
@@ -589,8 +609,11 @@ func recognizeBoardDetail(img image.Image, br *BoardRegion, m Predictor) (string
 	// ランレングス圧縮・段区切り)は core/sfen に委譲する。
 	var grid [9][9]string
 	bc := BoardColor(img, br)
-	bo := NewBoardOrient(img, br, bc)
 	hidden := hiddenCells(img, br, bc)
+	// マスの切り出しが読む輝度を、盤の範囲ぶん先に作っておく（grayplane.go。
+	// `ExtractCell` が RGBA へ写したものと同じ輝度のグレースケールを返すようになる）
+	img = withGrayPlane(img, br.Bounds)
+	bo := NewBoardOrient(img, br, bc)
 	cells := make([]CellDebug, 81)
 
 	recognizeCells(m, func(i int) {
@@ -622,7 +645,10 @@ func recognizeBoardDetail(img image.Image, br *BoardRegion, m Predictor) (string
 			if cat == CellPieceDown {
 				ncell = Rotate180(cell)
 			}
-			class, conf := m.Predict(ncell)
+			class, conf := cc.class, cc.conf
+			if !cc.predicted {
+				class, conf = m.Predict(ncell)
+			}
 			cur.Class, cur.Confidence = class, conf
 			if class == ClassEmpty {
 				return
@@ -724,6 +750,9 @@ func resizeGray(src image.Image, w, h int) *image.Gray {
 	if srcW <= 0 || srcH <= 0 {
 		return dst
 	}
+	// グレースケールなら画素を直接読む（`At` は 1 画素ごとに色をインタフェースへ詰める）。
+	// 値は同じ（輝度 y の色を輝度に直すと y に戻る）
+	sg, _ := src.(*image.Gray)
 	for y := 0; y < h; y++ {
 		y0 := srcBounds.Min.Y + y*srcH/h
 		y1 := srcBounds.Min.Y + (y+1)*srcH/h
@@ -737,6 +766,16 @@ func resizeGray(src image.Image, w, h int) *image.Gray {
 				x1 = x0 + 1
 			}
 			sum, n := 0, 0
+			if sg != nil {
+				for sy := y0; sy < y1; sy++ {
+					o := sg.PixOffset(x0, sy)
+					for _, v := range sg.Pix[o : o+x1-x0] {
+						sum += int(v)
+					}
+				}
+				dst.Pix[y*dst.Stride+x] = uint8(sum / ((y1 - y0) * (x1 - x0)))
+				continue
+			}
 			for sy := y0; sy < y1; sy++ {
 				for sx := x0; sx < x1; sx++ {
 					r, g, b, _ := src.At(sx, sy).RGBA()

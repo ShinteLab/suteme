@@ -10,6 +10,14 @@ import (
 func ConvertGray(src image.Image) *image.Gray {
 	bounds := src.Bounds()
 	gray := image.NewGray(bounds)
+	if sg, ok := src.(*image.Gray); ok {
+		w := bounds.Dx()
+		for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+			o, d := sg.PixOffset(bounds.Min.X, y), gray.PixOffset(bounds.Min.X, y)
+			copy(gray.Pix[d:d+w], sg.Pix[o:o+w])
+		}
+		return gray
+	}
 	draw.Draw(gray, bounds, src, bounds.Min, draw.Src)
 	return gray
 }
@@ -113,6 +121,18 @@ func clampIndex(i, n int) int {
 func Rotate180(src image.Image) image.Image {
 	bounds := src.Bounds()
 	w, h := bounds.Dx(), bounds.Dy()
+	if sg, ok := src.(*image.Gray); ok {
+		g := image.NewGray(image.Rect(0, 0, w, h))
+		for y := 0; y < h; y++ {
+			o := sg.PixOffset(bounds.Min.X, bounds.Min.Y+y)
+			row := sg.Pix[o : o+w]
+			out := g.Pix[(h-1-y)*g.Stride : (h-1-y)*g.Stride+w]
+			for x, v := range row {
+				out[w-1-x] = v
+			}
+		}
+		return g
+	}
 	dst := image.NewRGBA(image.Rect(0, 0, w, h))
 	for y := 0; y < h; y++ {
 		for x := 0; x < w; x++ {
