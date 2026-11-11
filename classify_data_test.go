@@ -28,7 +28,17 @@ type historyEntry struct {
 	} `json:"board_bounds"`
 }
 
+// findDataDir は保存済み局面（`data/history.json`）のあるディレクトリを返す。無ければ ""。
+//
+// **データをリポジトリの外に置いているなら `SUTEME_DATA_DIR` で渡す**（`data/` と学習データを
+// 持つディレクトリ。学習サーバに位置引数で渡すものと同じ）。渡さないと、データを使う
+// テストは全部スキップになる（＝通ったように見える）。
 func findDataDir() string {
+	if d := os.Getenv("SUTEME_DATA_DIR"); d != "" {
+		if _, err := os.Stat(d + "/data/history.json"); err == nil {
+			return d + "/data"
+		}
+	}
 	// カレント（通常）と worktree からの相対（.claude/worktrees/<name>/）
 	for _, d := range []string{"data", "../../../data"} {
 		if _, err := os.Stat(d + "/history.json"); err == nil {
