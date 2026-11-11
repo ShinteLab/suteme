@@ -924,6 +924,16 @@ func (br *BoardRegion) extractCellAt(src image.Image, cell image.Rectangle, clip
 	if rect.Empty() {
 		return nil
 	}
+	// 輝度を先に作ってある画像なら、そこから写す（`rgbaGray` は「RGBA へ写して輝度に
+	// 直したもの」と同じ値なので、下の RGBA の写しを輝度に直したものと一致する）
+	if p, ok := src.(*grayPlaned); ok && rect.In(p.area) {
+		g := image.NewGray(image.Rect(0, 0, rect.Dx(), rect.Dy()))
+		for y := 0; y < rect.Dy(); y++ {
+			o := p.gray.PixOffset(rect.Min.X, rect.Min.Y+y)
+			copy(g.Pix[y*g.Stride:y*g.Stride+rect.Dx()], p.gray.Pix[o:o+rect.Dx()])
+		}
+		return g
+	}
 	dst := image.NewRGBA(image.Rect(0, 0, rect.Dx(), rect.Dy()))
 	for y := rect.Min.Y; y < rect.Max.Y; y++ {
 		for x := rect.Min.X; x < rect.Max.X; x++ {

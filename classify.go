@@ -348,9 +348,18 @@ func medianBrightnessRect(img image.Image, rect image.Rectangle) uint8 {
 		return 0
 	}
 	var hist [256]int
-	for y := rect.Min.Y; y < rect.Max.Y; y++ {
-		for x := rect.Min.X; x < rect.Max.X; x++ {
-			hist[grayValue(img.At(x, y))]++
+	if sg, ok := img.(*image.Gray); ok && rect.In(sg.Rect) {
+		for y := rect.Min.Y; y < rect.Max.Y; y++ {
+			o := sg.PixOffset(rect.Min.X, y)
+			for _, v := range sg.Pix[o : o+rect.Dx()] {
+				hist[v]++
+			}
+		}
+	} else {
+		for y := rect.Min.Y; y < rect.Max.Y; y++ {
+			for x := rect.Min.X; x < rect.Max.X; x++ {
+				hist[grayValue(img.At(x, y))]++
+			}
 		}
 	}
 	half := rect.Dx() * rect.Dy() / 2

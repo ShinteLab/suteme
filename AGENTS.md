@@ -1090,6 +1090,34 @@ gobrain の `FeedForward.Update` は内部の配列を書き換えるので `*Mo
 ビット単位で一致する**。変わるのは「捨てる相手にどれだけ時間をかけるか」だけ。
 判定は 32 次元ごとに入れる（1 次元ごとだと比較のほうが加算より高くつく）。
 
+**向きと駒種を 1 回の走査にまとめ、マスの輝度を盤ごとに先に作る（2026-11-11）。**
+直近 40 局面を 3 周した中央値（20 コア、v9、交互に測った値）:
+
+| 条件 | 前 | 後 |
+|---|---|---|
+| 配布相当（1000/class・9700 サンプル）・矩形を渡す | 57〜63ms | **32〜34ms** |
+| 配布相当・盤を探して読む | 99〜102ms | **76〜77ms** |
+| 全件（86094 サンプル）・矩形を渡す | 142〜161ms | **94〜111ms** |
+| 全件・盤を探して読む | 192〜199ms | **142〜147ms** |
+
+- **向きと駒種を一度に求める**（`KNN.matchPiece`）。以前は駒マス 1 つにつき駒サンプルを 3 回走査していた
+  （`PieceDistance` をそのまま / 180 度で 2 回 + `Predict`）。プロファイルでは距離計算が配布相当で 74%・
+  全件で 90%。先に試した向きの 1 位・2 位（`scanTwo`）が分かれば、もう一方は**それより近いサンプルが
+  あるか**だけ見ればよく（`nearerThan`）、ほとんどを数十次元で打ち切れる。先に試す向きは分類器の判定。
+  **答えは先に試す向きに依らない**（同じ距離なら先手、も同じ）。結果は `cellClass` に載せて運び、
+  `recognizeBoardDetail` は `Predict` を呼び直さない
+- **マスの切り出しが読む輝度を先に作る**（`recognizeBoardDetail` の `withGrayPlane`）。`ExtractCell` は
+  輝度を先に作ってある画像からは `*image.Gray` を返し、`resizeGray` / `medianBrightnessRect` /
+  `ConvertGray` / `Rotate180` はグレースケールなら `Pix` を直接読む。**値は RGBA へ写してから輝度に
+  直したものと同じ**（`rgbaGray`）なので、入力ベクトルも変わらない
+- ⚠️ `Classify` / `ClassifyAt` / `ClassifyCellFor` のあとに自分で `Predict` を呼ぶ側（学習サーバの
+  `predictCells`）は、駒種の走査がもう 1 回走る（答えは同じ）
+
+**答えが変わらないことの確かめ方**: 保存済み 250 局面を寄せた座標・保存座標の 2 通り × 配布相当・全件の
+2 モデル（各 500 回の認識・40500 マス）で、まとめる前の実装と盤面・向き・駒種・確信度（ビット単位）・被覆率の
+食い違い 0 件。回帰テストは `recognize_fast_test.go`（`TestMatchPieceMatchesSeparate` /
+`TestMatchPieceTieIsUp` / `TestExtractCellGrayPlaneMatchesCopy` / `TestRecognizeMatchesSeparate`）。
+
 **まだ残っている手**（測ってあるが入れていない）:
 
 - **サンプルを連続した float32 に畳む**。`[]TrainingSample` は 1 件ずつ
@@ -1098,11 +1126,6 @@ gobrain の `FeedForward.Update` は内部の配列を書き換えるので `*Mo
   試作で逐次 997ms → 818ms。**ただし `NewKNN` が 150MB のコピーになる**ので、
   局面ごとに k-NN を組み直す leave-one-out のテストが遅くなる。入れるなら
   そちらも測ること
-- **向きの照合と駒種の推論を 1 走査にまとめる**。いまは 1 マスにつき
-  `PieceDistance(cell)` / `PieceDistance(Rotate180(cell))` / `Predict(ncell)` と
-  **駒サンプルを 3 回走査**している。最近傍は上位 1 件なので、上下 2 通りの
-  上位 k をまとめて取れば 1 回で足りる（試作で逐次 818ms → 690ms）。
-  `Predictor` が向きを知らない形なので**インターフェースの追加が要る**
 - **検出の仕上げ（`finishRegion`）を畳む**。下の「盤面検出の速さ」のあとの
   プロファイルでは、検出の残りの半分が `finishRegion`（`snapToOuterFrame` /
   `SnapToGrid` の繰り返し）で、ここは窓が前の段の答えに依るので並列にできない。

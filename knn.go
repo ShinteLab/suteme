@@ -266,3 +266,58 @@ func confFromDist(loser, winner float64) float64 {
 	}
 	return 0.5
 }
+
+// scanTwo は駒サンプルを 1 回走査して、1 位と 2 位の駒種を返す。
+func (kn *KNN) scanTwo(input []float64) nearestTwo {
+	top := newNearestTwo()
+	for _, s := range kn.pieces {
+		if d, ok := dist2(input, s.Input, top.d2); ok {
+			top.push(d, s.Label)
+		}
+	}
+	return top
+}
+
+// nearerThan は limit より近い駒サンプルがあるかを返す。
+func (kn *KNN) nearerThan(input []float64, limit float64) bool {
+	for _, s := range kn.pieces {
+		if _, ok := dist2(input, s.Input, limit); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// matchPiece は向き（そのまま / 180 度）と、その向きでの 1 位・2 位の駒種を一度に求める。
+// rot は cell を 180 度回したもの。guessDown は先に試す向きで、**答えは guessDown に依らない**
+// （当たっていれば走査が 1 回と少しで済む、というだけ）。
+//
+// 向きの規則は `PieceDistance` を 2 回呼んで比べるのと同じ: そのままのほうが近いか同じなら
+// 先手、180 度のほうが真に近ければ後手。先に試した向きの最近傍距離が分かっていれば、
+// もう一方は「それより近いサンプルがあるか」だけ見ればよく、ほとんどのサンプルを
+// 数十次元で打ち切れる。
+func (kn *KNN) matchPiece(cell, rot image.Image, guessDown bool) (down bool, top nearestTwo) {
+	inUp, inDown := CellToInput(cell), CellToInput(rot)
+	if !guessDown {
+		tU := kn.scanTwo(inUp)
+		if kn.nearerThan(inDown, tU.d1) {
+			return true, kn.scanTwo(inDown)
+		}
+		return false, tU
+	}
+	tD := kn.scanTwo(inDown)
+	// 「近いか同じ」を dist2 の「limit 未満」で見るために、limit を 1 つ上の値にする
+	if kn.nearerThan(inUp, math.Nextafter(tD.d1, math.Inf(1))) {
+		return false, kn.scanTwo(inUp)
+	}
+	return true, tD
+}
+
+// predictMatched は matchPiece の結果から `Predict` と同じ答えを作る。
+// ncell は向きを正規化したマス、other はその 180 度。
+func (kn *KNN) predictMatched(ncell, other image.Image, top nearestTwo) (int, float64) {
+	if e, ok := kn.matchesEmpty(ncell, other, top.d1); ok {
+		return ClassEmpty, confFromDist(top.d1, e)
+	}
+	return top.l1, pieceConf(top)
+}
