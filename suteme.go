@@ -13,9 +13,13 @@ import (
 
 // 既定の認識器ファイル名（training パッケージが書き出すものと同じ）。
 //
-// **入力ベクトルの作り方（CellToInput / resizeGray）を変えたら版を上げること。**
+// **入力ベクトルの作り方（CellToInput / gradientVector / resizeGray）を変えたら版を上げること。**
 // MergeSamples は入力の内容でマージするので、表現の違うサンプルを同じファイルに
 // 混ぜると古いものが消えずに残り続ける。
+// v9: 入力を 24x24 の輝度から勾配方向の特徴に替えた（feature.go。駒も空も別物になる。
+//
+//	ファイルの中の版 `trainingDataVersion` も 4 → 5 に上げ、v8 以前を読めなくしてある）
+//
 // v8: 空マス（ClassEmpty）の入力をマス全体で作るようにした（CellToInputFull 参照。
 //
 //	外接矩形は駒にしか定義できず、空マスでは木目を囲んだでたらめな矩形になる。
@@ -33,17 +37,16 @@ import (
 //
 // v3: リサイズを最近傍法から面積平均に変更（v2 は標準化・回転正規化・空クラス対応）
 const (
-	DefaultDataFile  = "training_data_v8.bin"
-	DefaultModelFile = "model_v8.json"
+	DefaultDataFile  = "training_data_v9.bin"
+	DefaultModelFile = "model_v9.json"
 )
 
 // LegacyDataFiles は既定のファイルが無いときに読みにいく旧版の学習データ。
 //
-// **v7 以前は入れない。** v8 で空マスの入力ベクトルが別物になったので、
-// 混ぜると `MergeSamples` が畳めず、切り揃えた古い空サンプルが残り続ける
-// （そちらは推論時に作る空の入力と一致しないので、ただの死荷重になる）。
+// **v8 以前は入れない。** v9 で入力ベクトルが別物になったので、混ぜると
+// `MergeSamples` が畳めず、推論時の入力と一致しない古いサンプルが残り続ける。
 // 学習データは `data/history.json` の画像と正解 SFEN から作り直せるので、
-// 履歴タブで全件を選んで学習し直せば v8 のファイルができる。
+// 履歴タブで全件を選んで学習し直せば v9 のファイルができる。
 var LegacyDataFiles []string
 
 // minBoardConfidence は盤面領域を採用する最低信頼度（ValidateBoard の値）。
@@ -133,7 +136,7 @@ func defaultPredictor() (Predictor, error) {
 // 持ち駒や検証結果も要るなら Recognize を使う。
 //
 // 駒種の推論器はカレントディレクトリ、次に実行ファイルのディレクトリから
-// 自動で読み込む（training_data_v8.bin → k-NN 優先、無ければ model_v8.json）。
+// 自動で読み込む（training_data_v9.bin → k-NN 優先、無ければ model_v9.json）。
 // 明示的に指定する場合は SetPredictor / WithPredictor を使う。
 //
 // 既定では盤面の検証は行うがエラーにはしない。おかしい盤面をエラーにしたい場合は
