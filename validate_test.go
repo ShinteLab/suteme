@@ -101,3 +101,69 @@ func TestLineProjectionsAxesMatchesBoth(t *testing.T) {
 		}
 	}
 }
+
+// makeFramedImage は白い背景に載った「カード」を作る。カードの縁（外枠の 2 本）は
+// 強い線になる。bars は内側の縦の桟の位置（カードの幅を 9 等分した境界の番号 1..8）で、
+// 横方向には 9 本の縞（境目が格子線と同じ周期）を敷く。
+func makeFramedImage(bars []int) (*image.Gray, image.Rectangle) {
+	const margin, w, h = 12, 450, 495
+	img := image.NewGray(image.Rect(0, 0, w+2*margin, h+2*margin))
+	for i := range img.Pix {
+		img.Pix[i] = 250
+	}
+	card := image.Rect(margin, margin, margin+w, margin+h)
+	shades := []uint8{120, 140, 150, 160, 145, 135, 155, 125, 165}
+	for y := card.Min.Y; y < card.Max.Y; y++ {
+		for x := card.Min.X; x < card.Max.X; x++ {
+			img.SetGray(x, y, color.Gray{Y: shades[(y-card.Min.Y)*9/h]})
+		}
+	}
+	for _, b := range bars {
+		x0 := card.Min.X + b*w/9
+		for y := card.Min.Y; y < card.Max.Y; y++ {
+			for d := -1; d <= 1; d++ {
+				img.SetGray(x0+d, y, color.Gray{Y: 60})
+			}
+		}
+	}
+	return img, card
+}
+
+// 外枠の 2 本だけが強い絵を盤面として採用してはいけない（`minInnerLines`）。
+//
+// on の下限（`minLineStrength`）は 10 本を偶数番・奇数番に分けた平均の弱いほうで測るので、
+// 外枠の 0 番と 9 番が 1 本ずつ強ければ、内側に線が無くても超えてしまう。
+// 実物は負例 `d112c258`（角丸のカードに載った横縞）と障子（縦の桟が内側に 2 本）。
+// **この合成画像で下限が無いと通ってしまうのは障子の形だけ**（枠つきの横縞は下限が無くても
+// 落ちる。実物の `d112c258` の再現にはなっていない）。
+func TestValidateBoardRejectsOuterFrameOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		bars []int
+	}{
+		{"枠つきの横縞", nil},
+		{"縦の桟が 2 本（障子）", []int{3, 6}},
+	} {
+		img, card := makeFramedImage(tc.bars)
+		br := BoardRegionFromRect(card.Min.X, card.Min.Y, card.Max.X, card.Max.Y)
+		if got := ValidateBoard(img, br); got >= minBoardConfidence {
+			t.Errorf("%s: カードを盤面として採用してしまう conf=%.2f", tc.name, got)
+		}
+		if d := DetectBoard(img); d != nil {
+			if got := ValidateBoard(img, d); got >= minBoardConfidence {
+				t.Errorf("%s: 検出結果を採用してしまう region=%v conf=%.2f", tc.name, d.Bounds, got)
+			}
+		}
+	}
+	// 桟が内側にそろっていれば格子として認める（下限が効きすぎていないこと）
+	img, card := makeFramedImage([]int{1, 2, 3, 4, 5, 6, 7, 8})
+	br := BoardRegionFromRect(card.Min.X, card.Min.Y, card.Max.X, card.Max.Y)
+	if n := innerLines(colProjOf(img, br), 0, float64(card.Dx())/9); n != 8 {
+		t.Errorf("内側の縦線 8 本のうち %d 本しか数えていない", n)
+	}
+}
+
+func colProjOf(img image.Image, br *BoardRegion) []float64 {
+	_, col := lineProjections(BoxBlur(rgbaGray(img, br.Bounds), 2))
+	return col
+}

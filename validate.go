@@ -183,6 +183,11 @@ func gridAlignment(img image.Image, br *BoardRegion) float64 {
 	if vOn < minLineStrength || hOn < minLineStrength {
 		return 0
 	}
+	// **外枠の 2 本だけで上の下限を超えることがある。内側の線の本数も見る**（`minInnerLines`）
+	if innerLines(rowProj, float64(br.Bounds.Min.Y-b.Min.Y), float64(br.Bounds.Dy())/9) < minInnerLines ||
+		innerLines(colProj, float64(br.Bounds.Min.X-b.Min.X), float64(br.Bounds.Dx())/9) < minInnerLines {
+		return 0
+	}
 
 	if v < h {
 		return v
@@ -211,6 +216,40 @@ func gridAlignment(img image.Image, br *BoardRegion) float64 {
 //
 // **`lineProjections` を変えたらこの値も測り直すこと。**
 const minLineStrength = 8
+
+// minInnerLines は「その軸に格子がある」と認めるのに要る、内側 8 本の境界線のうち
+// `minLineStrength` 以上の線の本数。
+//
+// **on の下限だけでは、外枠の 2 本がある絵を落とせない。** on は 10 本を偶数番・奇数番に
+// 分けた平均の弱いほうで、外枠の 0 番と 9 番は別々の組に入る。枠の縁が強い線として
+// 1 本ずつあれば、内側に線が 1 本も無くてもどちらの平均も下限を超える。
+// 実測（2026-11-11。負例 7 枚のうち 4 枚が信頼度 0.78〜1.00 で採用されていた）:
+//
+//	                                   内側 8 本のうち強いほうから 3 本目（悪いほうの軸）
+//	正例 250 局面（寄せた手動座標）    最小 12.0・次が 31.0・中央値 77.0
+//	縞 `d112c258` / `3f2e77f1`         0.0 / 0.0（縞に直交する軸は内側に線が無い。枠の縁だけ）
+//	障子 `0856bd11` / `96a867e1`       5.0 / 3.0（縦の桟は内側に 2 本しか無い）
+//
+// 3 本を求めると負例 7 枚がすべて棄却になり（採用 4 → 0）、正例の検出は局面ごとのログが
+// 1 行も変わらない（判定器なし 240/250・判定器あり 250/250・`TestUnslipHoldout` 240 → 250・
+// 余白違いの完全一致 217/241）。**2 本では障子が通る**（強いほうから 2 本目は 177・188）。
+// 4 本以上は正例の最小が 4.0 以下になり、格子線の薄い盤を落とす。
+//
+// **負例が 7 枚しか無い条件での値。** 格子の桟が内側に 3 本以上ある絵（表・カレンダー）は
+// これでは落ちない。
+const minInnerLines = 3
+
+// innerLines は内側 8 本の境界線のうち、`minLineStrength` 以上の線の本数を返す。
+func innerLines(proj []float64, origin, span float64) int {
+	t := newPeakTable(proj)
+	n := 0
+	for i := 1; i <= 8; i++ {
+		if t.peak(origin+span*float64(i)) >= minLineStrength {
+			n++
+		}
+	}
+	return n
+}
 
 // lineProjections は「その行/列にどれだけ線が通っているか」の投影を返す。
 //
