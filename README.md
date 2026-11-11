@@ -155,7 +155,7 @@ go run ./_cmd/suteme-training/ -port 8888
 # http://localhost:8888
 ```
 
-データ（`data/`・`training_data_v9.bin` など）は**起動したディレクトリ**に読み書きする。
+データ（`data/`・`training_data_v10.bin` など）は**起動したディレクトリ**に読み書きする。
 別の場所に置くなら位置引数で渡す（`go install` したバイナリを使う場合はこちら）。
 
 ```bash
@@ -307,7 +307,7 @@ go run ./_cmd/suteme-training -export -gzip -out ../ikkyoku/_cmd/ikkyoku/model
 
 | ファイル | 中身 |
 |---|---|
-| `training_data_v9.bin`（`-gzip` なら `.gz`） | 駒種の認識（k-NN）の学習データを間引いたもの |
+| `training_data_v10.bin`（`-gzip` なら `.gz`） | 駒種の認識（k-NN）の学習データを間引いたもの |
 | `strip_data_v1.bin`（`-gzip` なら `.gz`） | 盤の縁の判定データ（そのまま複製。無いと盤の位置が 1 マス滑ることがある） |
 | `export.json` | 書き出しの記録（日時・件数・元の学習データ）。受け取る側が新旧を比べるのに使う |
 

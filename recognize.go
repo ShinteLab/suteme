@@ -104,31 +104,46 @@ type TrainingSample struct {
 	Label int       `json:"label"`
 }
 
+// pieceCropInset は駒の入力に使う範囲の、マス（余白を除いた内側）の縁からの寄せ幅（割合）。
+const pieceCropInset = 15 // %
+
 // CellToInput は駒のマス画像を入力ベクトルにする（勾配方向の特徴。feature.go）。
 //
-// **まず駒の外接矩形に切り揃える（v5）。** マスをそのまま使うと、盤ごとに違う
-// 「駒がマスのどこに・どの大きさで描かれるか」がそのまま特徴に乗る。
-// 外接矩形に揃えると駒の位置と大きさが消え、字の形だけが残る。
-// 余白を残す・墨だけの 2 値にする、はどちらも輝度の特徴の頃に測って悪かった
-// （AGENTS.md「駒種認識 k-NN」の節）。
-// 駒が見つからないマスはマス全体を使う。
+// **マスの中央を固定の範囲で切り出す**（`ExtractCell` の余白を除いた内側を、さらに 15% ずつ
+// 寄せた範囲。v10）。罫線と隣のマスの写り込みを外し、駒だけを残す。
+//
+// **v9 までは駒の外接矩形（地色と違う画素を囲んだ矩形）に切り揃えていた。** 輝度の特徴では
+// それが効いた（駒がマスのどこに・どの大きさで描かれるかを消せる）が、勾配の特徴では逆に
+// 足を引っ張っていた: 駒の色が盤に近いと矩形が墨の字だけを囲み、撮るたびに揺れる。
+// 実測（見た目LOO 83 局面 / 16 見た目・手動座標。空の判定は v9 のまま）:
+//
+//	                         全マス   駒種    駒種違い  向き  完全一致
+//	外接矩形（v9）           96.61%  91.90%    212      12     16
+//	外接矩形 + 1 割の余白    95.05%  88.18%    311      17      7
+//	外接矩形を最小 70x80%    97.16%  93.19%    179       9     17
+//	マスの内側ぜんぶ         96.77%  92.33%    195      17     20
+//	内側を 5% 寄せる         97.32%  93.62%    154      22     22
+//	内側を 10% 寄せる        97.75%  94.66%    130      17     28
+//	内側を 12% 寄せる        97.86%  95.02%    117      20     28
+//	**内側を 15% 寄せる**    97.77%  94.98%    114      24     26
+//	内側を 20% 寄せる        97.84%  95.20%    104      28     27
+//
+// 8〜20% は横ばい。局面LOO（250 局面）でも 10% で全マス 99.1%・駒種 98.0%、15% で 99.3%・98.5%
+// （外接矩形は 98.9%・97.4%）。寄せるほど駒種違いは減るが向きの反転と空→駒が増えるので、中ほどを採る。
 //
 // **値は float32 の精度へ丸めてある（`quantize`）。** 学習データファイルが float32 で
 // 持つので、合わせないと `MergeSamples` の重複除去が効かなくなる
 // （ファイルから読んだサンプルと、同じマスから作り直したサンプルが食い違う）。
 func CellToInput(cell image.Image) []float64 {
-	if box, ok := pieceBox(cell); ok {
-		cell = cropImage(cell, box)
-	}
-	return gradientVector(cell)
+	in := trimCellPadding(cell.Bounds())
+	dx, dy := in.Dx()*pieceCropInset/100, in.Dy()*pieceCropInset/100
+	return gradientVector(cropImage(cell, image.Rect(in.Min.X+dx, in.Min.Y+dy, in.Max.X-dx, in.Max.Y-dy)))
 }
 
-// CellToInputFull は外接矩形に切り揃えずマス全体を入力ベクトルにする。
+// CellToInputFull は余白も含めたマス全体を入力ベクトルにする。
 //
-// **空マスの照合はこちらを使う。外接矩形は駒にしか定義できない。**
-// `pieceBox` は「地色と異なる画素」の外接矩形なので、駒の無いマスでは
-// 木目やグリッド線の切れ端を囲んだ**でたらめな矩形**になり、同じ盤の同じマスを
-// 撮り直しただけで別のベクトルになる。
+// **空マスの照合はこちらを使う**（空サンプルも学習側でこちらで作る。`SampleInput`）。
+// 空は罫線と木目がそのまま手掛かりなので、切り出さない。
 func CellToInputFull(cell image.Image) []float64 { return gradientVector(cell) }
 
 // SampleInput は学習サンプルの入力ベクトルを作る。
@@ -169,7 +184,7 @@ func cropImage(src image.Image, r image.Rectangle) image.Image {
 //
 //	ヘッダ 16 バイト
 //	  magic     [8]byte  "SUTEMETD"
-//	  version   uint16   = 5
+//	  version   uint16   = 6
 //	  inputSize uint16   = 576
 //	  count     uint32   サンプル数
 //	以降 count 件
@@ -179,11 +194,11 @@ func cropImage(src image.Image, r image.Rectangle) image.Image {
 // すべてリトルエンディアン。
 //
 // **version は入力ベクトルの表現が変わったら上げる。** ファイルの並びは同じでも、
-// 中身が別の特徴（v8 までの輝度 = 4、v9 の勾配方向 = 5）なら読んではいけない。
+// 中身が別の特徴（v8 までの輝度 = 4、v9 の勾配方向 = 5、v10 の中央の切り出し = 6）なら読んではいけない。
 // 版はファイル名（`DefaultDataFile`）でも分けてあるが、**焼き込んで配る側は名前を通らない**
 // （`PredictorFrom`）ので、古い配布セットを新しいコードが黙って読むのをここで止める。
 const (
-	trainingDataVersion = 5
+	trainingDataVersion = 6
 	trainingDataHeader  = 16
 )
 
@@ -469,7 +484,7 @@ func classifyCellInfo(cell image.Image, boardColor uint8, emptyMax float64, m Pr
 	om, ok := m.(OrientationMatcher)
 	if !ok {
 		// **推論器が照合できないなら、向き専用の照合データを探す**
-		// （`orient_data_v2.bin`。NN を配る構成のための穴埋め。orient.go）。
+		// （`orient_data_v3.bin`。NN を配る構成のための穴埋め。orient.go）。
 		// それも無ければ分類器の判定がそのまま残る
 		if om = defaultOrientMatcher(); om == nil {
 			return res
@@ -556,7 +571,8 @@ const (
 //
 // **空サンプルまでの上限（`emptyMatchMax`）は 0.06 と 0.07 の間が崖**（駒が空に飲まれ始める）
 // なので、いちばん良い 0.055 ではなく崖から離した 0.05 を採ってある。
-// 「駒サンプルより近い」の側に倍率を掛けても（0.8 倍・1.5 倍）変わらないので、倍率は置いていない。
+// 上の表は駒を外接矩形で切っていた段階（v9）の測定。マスの中央から作る v10 では、同じ上限のまま
+// 「駒サンプルより近い」の側に倍率を足した（`emptyVsPiece`。1.0 だと見た目LOO の 空→駒 が 10、1.5 で 3）。
 // 推論器が `*KNN` でなければ覆さない。
 func overturnEmpty(cell image.Image, res cellClass, emptyMax float64, m Predictor) cellClass {
 	kn, ok := m.(*KNN)
