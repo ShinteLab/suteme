@@ -29,7 +29,12 @@ func chdirToData(t *testing.T) bool {
 	t.Helper()
 	// テストの作業ディレクトリはパッケージのディレクトリ（training/）。
 	// 通常は 1 つ上、worktree 内なら実体のリポジトリまで遡る
-	for _, d := range []string{"..", "../../../.."} {
+	// データをリポジトリの外に置いているなら `SUTEME_DATA_DIR` で渡す
+	// （ルートのパッケージの `findDataDir` と同じ）
+	for _, d := range []string{os.Getenv("SUTEME_DATA_DIR"), "..", "../../../.."} {
+		if d == "" {
+			continue
+		}
 		if _, err := os.Stat(filepath.Join(d, historyFile)); err != nil {
 			continue
 		}
