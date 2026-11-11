@@ -30,7 +30,7 @@ type emptiedCase struct {
 //
 // 画像は ikkyoku で撮った画像と追従の録画から `data/emptied/` に
 // 写したもの。中継・ゲーム画面の画像なので data/ と同じく gitignore で、
-// 無ければスキップする。推論器は全件の学習データ（`training_data_v8.bin`。
+// 無ければスキップする。推論器は全件の学習データ（`training_data_v9.bin`。
 // 無ければスキップ）。
 //
 //   - 字画の細い「と」が空きと読まれる中継（同じ局面で矩形が 1px 違う 1 枚は読めている）

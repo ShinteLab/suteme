@@ -110,34 +110,24 @@ func (kn *KNN) Debug() PredictorDebug {
 	}
 }
 
-// emptyMatchMax は空マスと判定する最近傍距離の上限（emptyDistNorm で正規化後）。
+// emptyMatchMax は空マスと判定する空サンプルへの最近傍距離の上限（emptyDistNorm で正規化後）。
 //
-// 空を通常の距離競争に参加させてはいけない。CellToInput は平均0・分散1に
-// 標準化するが、平坦な空マスは分散が小さく std のクランプがかかるため
-// ほぼ原点のベクトルに写る。原点は空間の中心でどの駒ベクトルからも
-// 等距離に近く、未知の盤の駒にとっては「他の盤の同じ駒」より「空」のほうが
-// 近くなる。実測で、多数決に混ぜると駒→空の誤りが 1 件から 152 件、
-// 最近傍1件の相対比較でも 115 件に増えた。
+// **空は「空サンプルに十分近く、かつ駒サンプルより近い」ときだけ空**（`matchesEmpty`）。
+// 上限を外して距離の比較だけにしてはいけない。模様の無い空マスは勾配がほとんど無く、
+// 特徴がほぼ原点に写る（`gradientFloor`）。原点はどの駒ベクトルからもそこそこ近いので、
+// 初めて見る盤の駒（駒サンプルまで遠い）が空に飲まれる。
 //
-// そこで「既知の空パターンとほぼ一致したときだけ空」という絶対しきい値にする。
-// 実測の最近傍距離は、駒マス→空サンプルが最小 0.120（同じ盤）/ 0.161（他の盤）
-// なのに対し、空マスは 1割が 0.039 以下。一致した場合だけ拾えば駒を巻き込まない。
-// 一致しなければ ClassifyCellWith の判定がそのまま残るだけなので、
-// この判定は精度を下げる方向には働かない。
-const emptyMatchMax = 0.10
+// 実測（被覆率が境目の 7 割以上のマスの最近傍距離。見た目 LOO 83 局面）:
+// 空マス→空サンプルは中央値 0.037・95% が 0.056 以下、駒マス→空サンプルは最小 0.056・
+// 99% が 0.068 以上。上限ごとの成績は `overturnEmpty` の表（0.06 と 0.07 の間が崖）。
+const emptyMatchMax = 0.05
 
-// emptyDistNorm は距離の正規化係数。無相関な標準化ベクトル同士の
-// 2乗距離の期待値（2 * 次元数）で割り、次元数に依存しない値にする
+// emptyDistNorm は距離の正規化係数（2 * 次元数）。入力ベクトルは 2 乗和が
+// 次元数になるよう揃えてあるので、これで割ると 0（一致）〜1（直交）の値になる
 const emptyDistNorm = 2 * inputSize
 
-// emptyDistCap は空サンプルへの距離を測るときの打ち切り上限。
-//
-// **最近傍距離そのものは要らない。要るのは「emptyMatchMax より近いか」だけ。**
-// 戻り値が使われるのは `nearestEmpty/emptyDistNorm < emptyMatchMax` が
-// 成り立つときだけなので、最初からこの値を上限にしてよい（超えた時点で
-// 結果に影響しないことが確定する）。学習データの 2/3 は空サンプルで、
-// **駒マスではそのどれとも一致しない**＝上限が下がらないまま全件を
-// 最後まで足していた。上限を置くと数次元で抜けられる。
+// emptyDistCap は空サンプルへの距離を測るときの打ち切り上限（2 乗距離）。
+// 要るのは「emptyMatchMax より近いか」だけなので、最初からこの値を上限にしてよい。
 const emptyDistCap = emptyMatchMax * emptyDistNorm
 
 // dist2 は 2乗距離を返す。limit 以上になった時点で打ち切り、false を返す。
@@ -229,19 +219,26 @@ func (kn *KNN) nearestEmpty(full [2][]float64, limit float64) float64 {
 	return best
 }
 
+// matchesEmpty はマスが空サンプルと一致するかと、空サンプルへの最近傍の 2 乗距離を返す。pieceDist は駒サンプルへの
+// 最近傍の 2 乗距離（向きを決めた近いほう）。
+//
+// 一致＝空サンプルへの最近傍が `emptyMatchMax` 未満で、かつ駒サンプルへの最近傍より近い。
+// 空サンプルはマス全体で作ってあるので、こちらも切り揃えない版で測る（`CellToInputFull`）。
+// 空には向きが無いので、そのままと 180 度回した版の近いほうで測る。
+func (kn *KNN) matchesEmpty(cell, rotated image.Image, pieceDist float64) (float64, bool) {
+	limit := math.Min(emptyDistCap, pieceDist)
+	full := [2][]float64{CellToInputFull(cell), CellToInputFull(rotated)}
+	e := kn.nearestEmpty(full, limit)
+	return e, e < limit
+}
+
 // Predict はマス画像から駒種を推論する
 //
-// 空マス（ClassEmpty）は既知の空パターンとの一致で判定し、駒種の比較には
-// 混ぜない（理由は emptyMatchMax のコメント）。
+// 空マス（ClassEmpty）は既知の空パターンとの一致で判定する（`matchesEmpty`）。
 // 駒種は空を除いたサンプルの最近傍 1 件で決める（`KNN` のコメント）。
 // 信頼度は 1 位と 2 位の駒種の距離の差（`pieceConf`）。
 func (kn *KNN) Predict(cell image.Image) (int, float64) {
 	input := CellToInput(cell)
-	// 空サンプルはマス全体で作ってあるので、こちらも切り揃えない版で測る
-	// （CellToInputFull 参照。外接矩形は駒にしか定義できない）
-	full := [2][]float64{CellToInputFull(cell), CellToInputFull(Rotate180(cell))}
-	nearestEmpty := kn.nearestEmpty(full, emptyDistCap)
-
 	top := newNearestTwo()
 	for _, s := range kn.pieces {
 		if d, ok := dist2(input, s.Input, top.d2); ok {
@@ -249,8 +246,8 @@ func (kn *KNN) Predict(cell image.Image) (int, float64) {
 		}
 	}
 
-	if nearestEmpty/emptyDistNorm < emptyMatchMax && nearestEmpty < top.d1 {
-		return ClassEmpty, confFromDist(top.d1, nearestEmpty)
+	if e, ok := kn.matchesEmpty(cell, Rotate180(cell), top.d1); ok {
+		return ClassEmpty, confFromDist(top.d1, e)
 	}
 	if top.l1 < 0 {
 		return 0, 0

@@ -104,63 +104,32 @@ type TrainingSample struct {
 	Label int       `json:"label"`
 }
 
-// CellToInput はマス画像を入力ベクトルに変換 (24x24 グレースケール → 576 float64)
-// 画像ごとの明るさ・コントラスト差を吸収するため、平均0・分散1に標準化する。
+// CellToInput は駒のマス画像を入力ベクトルにする（勾配方向の特徴。feature.go）。
 //
-// **まず駒の外接矩形に切り揃えてから 24x24 に落とす（v5）。**
-// マスをそのまま潰していたときは、盤ごとに違う「駒がマスのどこに・どの大きさで
-// 描かれるか」がそのまま 576 次元に乗っていた。同じ駒でも盤が変われば別のベクトルに
-// なるので、k-NN は**その盤の駒を一度も見ていないと当たらない**。
+// **まず駒の外接矩形に切り揃える（v5）。** マスをそのまま使うと、盤ごとに違う
+// 「駒がマスのどこに・どの大きさで描かれるか」がそのまま特徴に乗る。
 // 外接矩形に揃えると駒の位置と大きさが消え、字の形だけが残る。
+// 余白を残す・墨だけの 2 値にする、はどちらも輝度の特徴の頃に測って悪かった
+// （AGENTS.md「駒種認識 k-NN」の節）。
+// 駒が見つからないマスはマス全体を使う。
 //
-// 出所ごと丸ごと学習から外した実測（駒種のみ・向きは正解を使用）:
-//
-//	                      木目     橙    その他   全体
-//	マスそのまま (v4)      41.2%  48.2%  76.9%  72.9%
-//	**外接矩形 (v5)**     45.1%  65.5%  83.2%  79.8%
-//	外接矩形 + 墨2値       36.3%  61.8%  83.1%  78.9%
-//	外接矩形 + 1割の余白    42.2%  64.6%  79.9%  76.6%
-//
-// 余白を残すと切り揃えた意味が薄れ、墨だけの 2 値にすると駒の地の濃淡という
-// 手掛かりまで捨ててしまう。**外接矩形ちょうどで切るのが一番良い。**
-// 空マスなど駒が見つからないマスは、従来どおりマス全体を使う。
-//
-// **最後に float32 の精度へ丸める（v4）。学習データファイルが float32 で
-// 持つので、そこに合わせないと `MergeSamples` の重複除去が効かなくなる。**
-// MergeSamples は入力ベクトルの内容が一致するかで重複を判定するが、
-// ファイルから読んだサンプル（float32 で丸め済み）と新しく作ったサンプル
-// （素の float64）は同じマスから作っても値がわずかに食い違うため、
-// 丸めないと**学習を押すたびに同じサンプルが積み上がる**
-// （実装当初にこれで 1173 件中 838 件＝71% が重複していた）。
-//
-// 元の値は 0〜255 の輝度から作るので、float32 の仮数 24bit で
-// 表現できる範囲を超える情報は元から無い（相対誤差 6e-8。
-// k-NN の距離の順位には影響しない）。
+// **値は float32 の精度へ丸めてある（`quantize`）。** 学習データファイルが float32 で
+// 持つので、合わせないと `MergeSamples` の重複除去が効かなくなる
+// （ファイルから読んだサンプルと、同じマスから作り直したサンプルが食い違う）。
 func CellToInput(cell image.Image) []float64 {
 	if box, ok := pieceBox(cell); ok {
 		cell = cropImage(cell, box)
 	}
-	return cellVector(cell)
+	return gradientVector(cell)
 }
 
-// CellToInputFull は外接矩形に切り揃えずマス全体を入力ベクトルにする（v8）。
+// CellToInputFull は外接矩形に切り揃えずマス全体を入力ベクトルにする。
 //
 // **空マスの照合はこちらを使う。外接矩形は駒にしか定義できない。**
 // `pieceBox` は「地色と異なる画素」の外接矩形なので、駒の無いマスでは
-// 木目やグリッド線の切れ端を囲んだ**でたらめな矩形**になる。それを 24x24 に
-// 引き伸ばすと、**同じ盤の同じマスを撮り直しただけで別のベクトル**になる。
-//
-// 実測（同じ対局を撮った 3 枚、9八 の空マス。正規化済み距離）:
-//
-//	              外接矩形あり  マス全体
-//	A 対 B            0.936      0.005
-//	A 対 C            0.982      0.010
-//	B 対 C            0.021      0.011
-//
-// 外接矩形は A だけ幅 17px（他の 2 枚は 27px）に囲まれていた。
-// 空の一致判定は `emptyMatchMax`(0.10) の絶対しきい値なので、
-// この食い違いは**同じ盤を何枚学習させても空を拾えない**ことを意味する。
-func CellToInputFull(cell image.Image) []float64 { return cellVector(cell) }
+// 木目やグリッド線の切れ端を囲んだ**でたらめな矩形**になり、同じ盤の同じマスを
+// 撮り直しただけで別のベクトルになる。
+func CellToInputFull(cell image.Image) []float64 { return gradientVector(cell) }
 
 // SampleInput は学習サンプルの入力ベクトルを作る。
 // 空（ClassEmpty）だけマス全体を使う（CellToInputFull 参照）。
@@ -169,32 +138,6 @@ func SampleInput(cell image.Image, class int) []float64 {
 		return CellToInputFull(cell)
 	}
 	return CellToInput(cell)
-}
-
-// cellVector は与えられた画像を 24x24 に落として標準化する。
-func cellVector(cell image.Image) []float64 {
-	resized := resizeGray(cell, cellSize, cellSize)
-	input := make([]float64, inputSize)
-	bounds := resized.Bounds()
-	var sum, sumSq float64
-	for y := 0; y < cellSize; y++ {
-		for x := 0; x < cellSize; x++ {
-			v := float64(resized.GrayAt(x+bounds.Min.X, y+bounds.Min.Y).Y)
-			input[y*cellSize+x] = v
-			sum += v
-			sumSq += v * v
-		}
-	}
-	n := float64(inputSize)
-	mean := sum / n
-	std := math.Sqrt(sumSq/n - mean*mean)
-	if std < 1 {
-		std = 1
-	}
-	for i := range input {
-		input[i] = quantize((input[i] - mean) / std)
-	}
-	return input
 }
 
 // quantize は float32 の精度へ丸める（ファイル表現と揃えるため。CellToInput 参照）
@@ -226,7 +169,7 @@ func cropImage(src image.Image, r image.Rectangle) image.Image {
 //
 //	ヘッダ 16 バイト
 //	  magic     [8]byte  "SUTEMETD"
-//	  version   uint16   = 4
+//	  version   uint16   = 5
 //	  inputSize uint16   = 576
 //	  count     uint32   サンプル数
 //	以降 count 件
@@ -234,8 +177,13 @@ func cropImage(src image.Image, r image.Rectangle) image.Image {
 //	  input     [inputSize]float32
 //
 // すべてリトルエンディアン。
+//
+// **version は入力ベクトルの表現が変わったら上げる。** ファイルの並びは同じでも、
+// 中身が別の特徴（v8 までの輝度 = 4、v9 の勾配方向 = 5）なら読んではいけない。
+// 版はファイル名（`DefaultDataFile`）でも分けてあるが、**焼き込んで配る側は名前を通らない**
+// （`PredictorFrom`）ので、古い配布セットを新しいコードが黙って読むのをここで止める。
 const (
-	trainingDataVersion = 4
+	trainingDataVersion = 5
 	trainingDataHeader  = 16
 )
 
@@ -421,13 +369,8 @@ type ConcurrentPredictor interface {
 // 25% のマスだけ回転照合に回す」という境目（`OrientMarginQuantile`）を
 // 持っていたが、局面が増えて回転照合が単独で分類器を大きく上回ったので
 // 不要になった（`classifyCellInfo` の実測表）。
-//
-// 盤の画像と領域も持つ。窓をずらして切り出し直すため（`emptyByShift`）。
-// 読むだけで書き換えないので、81マスを並列に読んでも共有してよい。
 type BoardOrient struct {
 	emptyMax float64
-	img      image.Image
-	br       *BoardRegion
 }
 
 // NewBoardOrient は盤ごとの空判定の境目を求める。
@@ -435,30 +378,20 @@ func NewBoardOrient(img image.Image, br *BoardRegion, boardColor uint8) *BoardOr
 	if img == nil || br == nil {
 		return &BoardOrient{emptyMax: emptyCoverMax}
 	}
-	return &BoardOrient{emptyMax: BoardEmptyCover(img, br, boardColor), img: img, br: br}
+	return &BoardOrient{emptyMax: BoardEmptyCover(img, br, boardColor)}
 }
 
 // Classify はマスを 空/先手/後手 に分類する。
 // byMatch は向きを回転照合で決めたかどうか（観測用。`CellDebug.OrientBy`）。
-//
-// **マスの位置が分かるなら `ClassifyAt` を使うこと。** こちらは窓をずらした
-// 空の照合（`emptyByShift`）をしない。
 func (bo *BoardOrient) Classify(cell image.Image, boardColor uint8, m Predictor) (cat CellCategory, byMatch bool) {
 	c := classifyCellInfo(cell, boardColor, bo.emptyMax, m)
 	return c.cat, c.byMatch
 }
 
 // ClassifyAt は (row, col) のマスを 空/先手/後手 に分類する。cell はそのマスを
-// `ExtractCell` で切り出したもの。`Classify` に加えて、窓を ±1px ずらして
-// 空サンプルと照合する（`emptyByShift`）。`RecognizeBoard` と同じ判断になる。
+// `ExtractCell` で切り出したもの。`Classify` と同じ（マスの位置は使っていない）。
 func (bo *BoardOrient) ClassifyAt(row, col int, cell image.Image, boardColor uint8, m Predictor) (cat CellCategory, byMatch bool) {
-	c := bo.classifyAt(row, col, cell, boardColor, m)
-	return c.cat, c.byMatch
-}
-
-func (bo *BoardOrient) classifyAt(row, col int, cell image.Image, boardColor uint8, m Predictor) cellClass {
-	c := classifyCellInfo(cell, boardColor, bo.emptyMax, m)
-	return bo.emptyByShift(c, row, col, m)
+	return bo.Classify(cell, boardColor, m)
 }
 
 // EmptyMax はこの盤の空判定の境目（被覆率）を返す（観測用。`Debug.EmptyCover`）。
@@ -530,7 +463,7 @@ func classifyCellInfo(cell image.Image, boardColor uint8, emptyMax float64, m Pr
 	om, ok := m.(OrientationMatcher)
 	if !ok {
 		// **推論器が照合できないなら、向き専用の照合データを探す**
-		// （`orient_data_v1.bin`。NN を配る構成のための穴埋め。orient.go）。
+		// （`orient_data_v2.bin`。NN を配る構成のための穴埋め。orient.go）。
 		// それも無ければ分類器の判定がそのまま残る
 		if om = defaultOrientMatcher(); om == nil {
 			return res
@@ -547,9 +480,6 @@ func classifyCellInfo(cell image.Image, boardColor uint8, emptyMax float64, m Pr
 	} else {
 		res.cat = CellPieceDown
 	}
-	if _, isKNN := m.(*KNN); isKNN {
-		res.pieceDist = math.Min(up, down)
-	}
 	return res
 }
 
@@ -559,11 +489,6 @@ type cellClass struct {
 	byMatch    bool    // 向きを回転照合で決めた
 	cover      float64 // 一次マスクの被覆率（観測用。`CellDebug.Cover`）
 	overturned bool    // 分類器の「空」を照合で駒に戻した（`CellDebug.PieceBy`）
-	// pieceDist は駒サンプルへの最近傍の 2 乗距離（向きを決めた近いほう）。
-	// 推論器が `*KNN` で、分類器が駒と言ったマスだけ。それ以外は 0（使わない）。
-	pieceDist float64
-	// shifted は窓をずらした照合で空にしたこと（`CellDebug.EmptyBy`）。
-	shifted bool
 }
 
 const (
@@ -572,49 +497,43 @@ const (
 	// （`coverUnmeasured`）も回す。
 	overturnCoverFrac = 0.7
 	// overturnPieceMax は空を駒に戻す駒サンプルへの最近傍距離の上限
-	// （`emptyDistNorm` で正規化。空の一致判定 `emptyMatchMax` と同じ尺度）。
-	overturnPieceMax = 0.15
+	// （`emptyDistNorm` で正規化）。駒サンプルからも遠いマスは、分類器の「空」を残す。
+	overturnPieceMax = 0.20
 )
 
-// overturnEmpty は分類器が空と言ったマスを、k-NN の駒サンプルとの照合で駒に戻す。
+// overturnEmpty は分類器が空と言ったマスを、k-NN との照合で駒に戻す。
 //
-// **以前は覆さなかった。理由は「向きが決まらない」だったが、向きはもう回転照合で
-// 決めている**（分類器が空と言ったマスでも、そのままと 180 度回した版のどちらが
-// 駒サンプルに近いかは測れる）。覆さないせいで、学習データを足しても直らない誤りが出ていた:
+// 分類器（被覆率）は学習データでは育たないので、ここで覆さないと何枚登録しても
+// 直らない誤りが出る:
 //
 //   - 字画の細い「と」（中継。墨の字が細く、被覆率が境目のすぐ下に来る。0.091 / 境目 0.10）
 //   - ゲーム画面の直前の手のマスの赤い色付けの上の駒（マス全体が地色と違うので
 //     全列がグリッド線として落ち、被覆率を測れない＝マスクが作れない）
 //
 // **回すのは「被覆率が境目の 7 割以上」か「被覆率を測れなかった」マスだけ。**
-// 真っさらな空マスは照合しない（速さのためにも要る。分類器が空と言うマスの 99% が
-// ここで抜ける）。**戻すのは駒サンプルへの最近傍が `overturnPieceMax` 以内のときだけ**。
-// 実測（`TestEmptiedDump`。確認済み 238 局面の局面 LOO を、格子線へ寄せた座標と
-// 保存された座標そのものの 2 通り / 判定済み 83 局面・16 見た目の見た目 LOO。
-// 分類器が空と言ったマスは 11085 / 3928、うち真の駒は 8・7 / 5）。直る / 壊す マス数:
+// 真っさらな空マスは照合しない（速さのためにも要る）。回したマスは、
+// 空サンプルと一致すれば空のまま（`KNN.matchesEmpty`）、一致せず駒サンプルへの
+// 最近傍が `overturnPieceMax` 以内なら駒に戻す。分類器が駒と言ったマスは
+// `KNN.Predict` が同じ `matchesEmpty` で空に覆す。
 //
-//	条件（割合 / 距離）  局面LOO(寄せた)  局面LOO(保存座標)  見た目LOO
-//	0.5 / 0.15             2 / 0            1 / 2            0 / 0
-//	0.6 / 0.15             2 / 0            1 / 1            0 / 0
-//	**0.7 / 0.15**        **2 / 0**        **1 / 0**        **0 / 0**
-//	0.85 / 0.15            2 / 0            1 / 0            0 / 0
-//	0.7 / 0.20             3 / 0            1 / 1            0 / 4
-//	0.5 / 0.20             3 / 2            1 / 11           0 / 10
-//	0.3 / 0.15             2 / 6            —                0 / 0
+// 実測（空→駒 / 駒→空 のマス数。247 局面の局面 LOO・83 局面 / 16 見た目の見た目 LOO、
+// 格子線へ寄せた座標。採用した値から 1 つずつ動かした。輝度の特徴の頃は 11 / 6 と 1 / 6）:
 //
-// **境目の半分では足りない。** 窓が数 px 動くと、空マスの余白に隣の駒の切れ端が入り
-// （被覆率 0.05〜0.065）、その切れ端の外接矩形が駒サンプルに近づく（最近傍 0.06〜0.14）。
-// 寄せた座標では出ず、保存された座標でだけ出た。直る駒は被覆率が境目のすぐ下
-// （0.087〜0.099 / 境目 0.10）か測れないマスなので、0.65〜0.85 のどこに置いても同じ。
-// **距離は 0.15 より緩めない**（0.2 で見た目LOO の空が崩れ始める）。
+//	                                  局面LOO   見た目LOO
+//	**採用（0.05 / 0.20 / 0.7）**      3 / 4     2 / 2
+//	空サンプルまでの上限 0.04          8 / 4     5 / 2
+//	                     0.055         2 / 4     1 / 2
+//	                     0.06          2 / 5     1 / 3
+//	                     0.07          2 / 23    1 / 28
+//	駒サンプルまでの上限 0.15          2 / 4     1 / 4
 //
-// **見た目LOO では 1 件も直らない**（初めて見る盤の駒は最近傍が 0.37〜0.55 と遠い）。
-// 効くのは同じ盤を学習済みのとき＝実運用の条件。被覆率を測れなかったマスは
-// 真の空に 1 件も無い（局面LOO 0 / 11077）。
+// 空サンプルまでの上限を 0.055 にした上で動かすと、駒サンプルまでの上限を外して 3 / 4・2 / 2、
+// 照合に回す下限を 0.5 にして 4 / 3・6 / 1、1.0（＝覆さない）にして 2 / 8・1 / 4。
 //
-// 推論器が `*KNN` でなければ覆さない（距離の尺度が決まっているのは k-NN だけ。
-// NN を配る構成の向き照合データ `orient_data_v1.bin` は駒種を決められないので使わない）。
-// 照合で駒に戻したマスも、駒種の推論が空サンプルと一致すれば空のまま（`KNN.Predict`）。
+// **空サンプルまでの上限（`emptyMatchMax`）は 0.06 と 0.07 の間が崖**（駒が空に飲まれ始める）
+// なので、いちばん良い 0.055 ではなく崖から離した 0.05 を採ってある。
+// 「駒サンプルより近い」の側に倍率を掛けても（0.8 倍・1.5 倍）変わらないので、倍率は置いていない。
+// 推論器が `*KNN` でなければ覆さない。
 func overturnEmpty(cell image.Image, res cellClass, emptyMax float64, m Predictor) cellClass {
 	kn, ok := m.(*KNN)
 	if !ok || kn == nil {
@@ -623,9 +542,14 @@ func overturnEmpty(cell image.Image, res cellClass, emptyMax float64, m Predicto
 	if res.cover != coverUnmeasured && res.cover < emptyMax*overturnCoverFrac {
 		return res
 	}
+	rot := Rotate180(cell)
 	up := kn.PieceDistance(cell)
-	down := kn.PieceDistance(Rotate180(cell))
-	if math.Min(up, down)/emptyDistNorm > overturnPieceMax {
+	down := kn.PieceDistance(rot)
+	pd := math.Min(up, down)
+	if pd/emptyDistNorm > overturnPieceMax {
+		return res
+	}
+	if _, empty := kn.matchesEmpty(cell, rot, pd); empty {
 		return res
 	}
 	res.byMatch, res.overturned = true, true
@@ -635,99 +559,6 @@ func overturnEmpty(cell image.Image, res cellClass, emptyMax float64, m Predicto
 		res.cat = CellPieceDown
 	}
 	return res
-}
-
-// shiftCoverMax は窓をずらした空の照合に回す被覆率の上限（その盤の境目に対する倍率）。
-const shiftCoverMax = 2.0
-
-const (
-	// shiftEmptyLooseMax / shiftEmptyLooseRatio は、空の一致判定（`emptyMatchMax`）に
-	// 届かないマスを空にする緩い条件。空サンプルへの最近傍が `shiftEmptyLooseMax` 未満
-	// （`emptyDistNorm` で正規化）で、かつ駒サンプルへの最近傍の `shiftEmptyLooseRatio` 倍
-	// より近ければ空にする（`emptyByShift`）。
-	shiftEmptyLooseMax   = 0.20
-	shiftEmptyLooseRatio = 0.3
-)
-
-// shiftWindows は空の照合で試す窓のずらし量。そのままの窓も入れる
-// （緩い条件はそのままの窓でも `KNN.Predict` の一致判定より広い）。
-// 縦横の 4 通りだけ。斜めを足しても直るマスは増えなかった（`emptyByShift`）。
-var shiftWindows = []image.Point{{0, 0}, {-1, 0}, {1, 0}, {0, -1}, {0, 1}}
-
-// emptyByShift は分類器が駒と言ったマスを、窓を ±1px ずらして空サンプルと照合し直す。
-//
-// **空の一致判定（`emptyMatchMax` = 0.10）は距離の絶対しきい値なので、同じ盤を
-// 学習済みでも窓が 1px 違うだけで届かないことがある。** 木目の強い実盤は空マスの
-// 濃淡が小さく、標準化で縦の細い縞が主な信号になるので、1px 動くと別物のベクトルになる
-// （履歴 `72af86de` の 9八: そのままの窓で 0.112、上へ 1px ずらすと 0.089）。
-// 学習データの `shiftAugment` を増やす道は採らない（空サンプルは学習データの 2/3 を
-// 占めるのでファイルが膨らみ、配布用の書き出しのクラスごとの上限で別の盤の空が押し出される）。
-//
-// 照合するのは **被覆率が境目の `shiftCoverMax` 倍未満**のマスだけ（駒の大半は被覆率が
-// 境目の 2 倍以上ある。速さのためにも要る）。どれかの窓で次のどちらかなら空にする:
-//
-//   - 空サンプルへの最近傍が `emptyMatchMax` 未満、かつ駒サンプルへの最近傍より近い
-//     （ずらさない窓の判定 `KNN.Predict` と同じ条件）
-//   - 空サンプルへの最近傍が `shiftEmptyLooseMax` 未満、かつ駒サンプルへの最近傍の
-//     `shiftEmptyLooseRatio` 倍より近い（緩い条件。下記）
-//
-// 実測（`TestShiftEmptyDump`。確認済み 238 局面の局面 LOO / 判定済み 83 局面・16 見た目の
-// 見た目 LOO、格子線へ寄せた座標と保存座標の 2 通り）。直る / 壊す マス数:
-//
-//	条件（被覆率の倍率 / 窓）     局面LOO 寄せ / 保存   見た目LOO 寄せ / 保存
-//	1.5 / 縦横                     0/0   0/0            3/0   1/0
-//	**2.0 / 縦横（採用）**        **1/0   1/0**         **3/0   1/0**
-//	2.5 / 縦横                     1/0   1/0            3/0   1/0
-//	3.0 / 縦横                     1/0   1/1            3/0   1/0
-//	無制限 / 縦横                  1/0   1/1            3/0   1/0
-//	無制限 / 縦横（駒との比較なし） 1/2   1/2            3/0   1/0
-//
-// 斜めを足した 8 通りでも全条件で同じ数（縦横で届かないマスは斜めでも届かない）。
-// **駒サンプルとの比較を外してはいけない**（被覆率の高い駒、`413c7504` の 4八 の玉などが
-// 空サンプルと 0.002 でほぼ一致する。比較があれば駒のほうが近いので残る）。
-//
-// **緩い条件は、木目の強い実盤の空きを拾うためのもの**（2026-10-14）。王座戦の中継
-// （履歴 `0123c106` / `b7d4376e`）は木目で空きの被覆率が 0.10〜0.21 まで上がり、
-// 空サンプルへの最近傍も 0.10〜0.19 で一致判定に届かず、1 局面に 6〜7 マス 空→駒 が出た。
-// **同じ盤を学習させても直らない**（同じマスが両方で空きでも、マスどうしの距離が
-// そのままの窓で 0.06〜0.29、±3px ずらしても 0.04〜0.17）。誤ったマスは駒サンプルからは
-// 0.39〜0.80 と遠いので、比で割れる。追加で直る / 新たに壊す マス数（この表の 2 列は
-// 格子線へ寄せた座標。「壊す」は正しく読めていた駒を空にしたもの）:
-//
-//	上限 / 比          局面LOO   見た目LOO
-//	0.15 / 0.4          7 / 1     5 / 0
-//	**0.20 / 0.3**     **6 / 0** **5 / 0**
-//	0.20 / 1.0          8 / 15    5 / 2
-//	0.25 / 0.5          8 / 8     5 / 8
-//
-// **比を外してはいけない。** 字画の細い「と」（`bc350aa6` の 3七、被覆率 0.111）は
-// 空サンプルまで 0.107 と空きと変わらない近さにある（駒サンプルまで 0.384 なので
-// 比 0.28。採用した条件でも空になるが、元から駒種を誤っているマスで誤りの数は増えない）。
-func (bo *BoardOrient) emptyByShift(c cellClass, row, col int, m Predictor) cellClass {
-	kn, ok := m.(*KNN)
-	if !ok || kn == nil || bo.img == nil || bo.br == nil {
-		return c
-	}
-	if c.cat == CellEmpty || c.overturned || c.pieceDist <= 0 ||
-		c.cover < 0 || c.cover >= bo.emptyMax*shiftCoverMax {
-		return c
-	}
-	// 2 つの条件のどちらかを満たす距離の上限（2 乗距離）。打ち切りにもそのまま使う
-	limit := math.Max(
-		math.Min(emptyDistCap, c.pieceDist),
-		math.Min(shiftEmptyLooseMax*emptyDistNorm, shiftEmptyLooseRatio*c.pieceDist))
-	for _, d := range shiftWindows {
-		sc := bo.br.ExtractCellShifted(bo.img, row, col, d.X, d.Y)
-		if sc == nil {
-			continue
-		}
-		full := [2][]float64{CellToInputFull(sc), CellToInputFull(Rotate180(sc))}
-		if e := kn.nearestEmpty(full, limit); e < limit {
-			c.cat, c.shifted = CellEmpty, true
-			return c
-		}
-	}
-	return c
 }
 
 // RecognizeBoard は盤面全体を認識してSFENを返す
@@ -772,7 +603,7 @@ func recognizeBoardDetail(img image.Image, br *BoardRegion, m Predictor) (string
 			return
 		}
 
-		cc := bo.classifyAt(r, c, cell, bc, m)
+		cc := classifyCellInfo(cell, bc, bo.emptyMax, m)
 		cat := cc.cat
 		cur.Category, cur.Cover = cat, cc.cover
 		if cc.byMatch {
@@ -780,9 +611,6 @@ func recognizeBoardDetail(img image.Image, br *BoardRegion, m Predictor) (string
 		}
 		if cc.overturned {
 			cur.PieceBy = "match"
-		}
-		if cc.shifted {
-			cur.EmptyBy = "shift"
 		}
 		if cat == CellEmpty {
 			return
