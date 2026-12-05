@@ -1,10 +1,14 @@
-package suteme
+package detect
 
 import (
 	"image"
 	"image/color"
 	"math"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/region"
+
+	"github.com/ShinteLab/suteme/internal/testutil"
 )
 
 const (
@@ -31,17 +35,17 @@ func makeSlipScene() *image.Gray {
 	}
 	for y := slipBoardY; y < slipBoardY+slipCellH*9; y++ {
 		for x := slipBoardX; x < slipBoardX+slipCellW*9; x++ {
-			img.SetGray(x, y, color.Gray{Y: testBoardV})
+			img.SetGray(x, y, color.Gray{Y: testutil.BoardV})
 		}
 	}
 	for i := 0; i <= 9; i++ {
 		y := slipBoardY + i*slipCellH
 		for x := slipBoardX; x < slipBoardX+slipCellW*9; x++ {
-			img.SetGray(x, y, color.Gray{Y: testLineV})
+			img.SetGray(x, y, color.Gray{Y: testutil.LineV})
 		}
 		x := slipBoardX + i*slipCellW
 		for y := slipBoardY; y < slipBoardY+slipCellH*9; y++ {
-			img.SetGray(x, y, color.Gray{Y: testLineV})
+			img.SetGray(x, y, color.Gray{Y: testutil.LineV})
 		}
 	}
 	// 盤の 1マス上にある、盤とは無関係な罫線（UI パネルの縁の類）。
@@ -68,7 +72,7 @@ func TestSnapToOuterFrameFixesOneCellSlip(t *testing.T) {
 		slipBoardX+slipCellW*9, slipBoardY+slipCellH*9)
 
 	slipped := truth.Sub(image.Pt(0, slipCellH))
-	got := snapToOuterFrame(img, BoardRegionFromRect(
+	got := snapToOuterFrame(img, region.BoardRegionFromRect(
 		slipped.Min.X, slipped.Min.Y, slipped.Max.X, slipped.Max.Y))
 
 	dy := float64(got.Bounds.Min.Y-truth.Min.Y) / slipCellH
@@ -85,7 +89,7 @@ func TestSnapToOuterFrameKeepsCorrectRegion(t *testing.T) {
 	img := makeSlipScene()
 	truth := image.Rect(slipBoardX, slipBoardY,
 		slipBoardX+slipCellW*9, slipBoardY+slipCellH*9)
-	br := BoardRegionFromRect(truth.Min.X, truth.Min.Y, truth.Max.X, truth.Max.Y)
+	br := region.BoardRegionFromRect(truth.Min.X, truth.Min.Y, truth.Max.X, truth.Max.Y)
 	if got := snapToOuterFrame(img, br); got.Bounds != truth {
 		t.Errorf("合っている窓が動いた: %v -> %v", truth, got.Bounds)
 	}
@@ -115,8 +119,8 @@ func TestWeakestLineRatio(t *testing.T) {
 // 実測（`26a22911`）: 正 (573,196)-(1146,830) 票2 に対し
 // 誤 (578,267)-(1139,890) 票1 で、先に来る誤ったほうが採用されていた。
 func TestCandidateSetBreaksTieByVotes(t *testing.T) {
-	slipped := BoardRegionFromRect(578, 267, 1139, 890)
-	correct := BoardRegionFromRect(573, 196, 1146, 830)
+	slipped := region.BoardRegionFromRect(578, 267, 1139, 890)
+	correct := region.BoardRegionFromRect(573, 196, 1146, 830)
 
 	s := &candidateSet{}
 	s.add(slipped, 1.0) // 先に来る誤った窓
@@ -139,8 +143,8 @@ func TestCandidateSetBreaksTieByVotes(t *testing.T) {
 	// **先勝ちにすると数px の詰めを捨てることになる**（実測で 3 局面が
 	// 0.00マスから 0.91〜1.27マスへ壊れた）
 	s = &candidateSet{}
-	s.add(BoardRegionFromRect(573, 196, 1146, 830), 0.95)
-	s.add(BoardRegionFromRect(575, 198, 1148, 832), 1.0)
+	s.add(region.BoardRegionFromRect(573, 196, 1146, 830), 0.95)
+	s.add(region.BoardRegionFromRect(575, 198, 1148, 832), 1.0)
 	if len(s.cands) != 1 {
 		t.Fatalf("ほぼ同じ窓が %d 個に分かれた", len(s.cands))
 	}

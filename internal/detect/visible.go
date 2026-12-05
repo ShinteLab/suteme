@@ -1,4 +1,4 @@
-package suteme
+package detect
 
 import (
 	"image"
@@ -286,8 +286,8 @@ func intersectionSeen(img image.Image, br *region.BoardRegion, boardColor uint8)
 	return out
 }
 
-// hiddenCells は 81マスそれぞれが「見えない」（4 隅のどれかの交点が隠れている）かを返す。
-func hiddenCells(img image.Image, br *region.BoardRegion, boardColor uint8) [9][9]bool {
+// HiddenCellsWith は 81マスそれぞれが「見えない」（4 隅のどれかの交点が隠れている）かを返す。
+func HiddenCellsWith(img image.Image, br *region.BoardRegion, boardColor uint8) [9][9]bool {
 	seen := intersectionSeen(img, br, boardColor)
 	var hid [10][10]bool
 	for j := 0; j < 10; j++ {
@@ -312,12 +312,12 @@ func hiddenCells(img image.Image, br *region.BoardRegion, boardColor uint8) [9][
 // HiddenCells は 81マスそれぞれが「見えない」（手や頭などが被っている）かを返す。
 // 添字は [段][筋の左から]（[0][0] が 9一）。`Recognize` の `Debug.Cells[].Hidden` と同じもの。
 func HiddenCells(img image.Image, br *region.BoardRegion) [9][9]bool {
-	return hiddenCells(img, br, region.BoardColor(img, br))
+	return HiddenCellsWith(img, br, region.BoardColor(img, br))
 }
 
 // occludedCells は「罫線はあるのに、途中を何かが覆っている」マスを返す。
 //
-// hiddenCells との違いは**罫線そのものがあるか**を見ること。窓が盤からずれて
+// HiddenCellsWith との違いは**罫線そのものがあるか**を見ること。窓が盤からずれて
 // 盤の外を含むと、その辺の罫線は丸ごと見えない（隠れているのではなく無い）。
 // 線ごとに、測れる交点の半分以上で見えていれば「その線はある」とみなし、
 // ある線どうしの交点が隠れているときだけ遮られているとする。

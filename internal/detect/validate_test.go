@@ -1,9 +1,11 @@
-package suteme
+package detect
 
 import (
 	"image"
 	"image/color"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/region"
 
 	"github.com/ShinteLab/suteme/internal/imaging"
 )
@@ -60,12 +62,12 @@ func TestValidateBoardRejectsStripes(t *testing.T) {
 	} {
 		img := makeStripeImage(450, 495, tc.horizontal)
 		b := img.Bounds()
-		whole := BoardRegionFromRect(b.Min.X, b.Min.Y, b.Max.X, b.Max.Y)
-		if got := ValidateBoard(img, whole); got >= minBoardConfidence {
+		whole := region.BoardRegionFromRect(b.Min.X, b.Min.Y, b.Max.X, b.Max.Y)
+		if got := ValidateBoard(img, whole); got >= MinBoardConfidence {
 			t.Errorf("%s: 画像全体を盤面として採用してしまう conf=%.2f", tc.name, got)
 		}
 		if br := DetectBoard(img); br != nil {
-			if got := ValidateBoard(img, br); got >= minBoardConfidence {
+			if got := ValidateBoard(img, br); got >= MinBoardConfidence {
 				t.Errorf("%s: 検出結果を採用してしまう region=%v conf=%.2f", tc.name, br.Bounds, got)
 			}
 		}
@@ -87,7 +89,7 @@ func TestLineProjectionsAxesMatchesBoth(t *testing.T) {
 			img.SetGray(x, y, color.Gray{Y: uint8(v)})
 		}
 	}
-	blurred := BoxBlur(img, 2)
+	blurred := imaging.BoxBlur(img, 2)
 	wantRow, wantCol := lineProjections(blurred)
 
 	gotRow, _ := lineProjectionsAxes(blurred, true, false)
@@ -147,25 +149,25 @@ func TestValidateBoardRejectsOuterFrameOnly(t *testing.T) {
 		{"縦の桟が 2 本（障子）", []int{3, 6}},
 	} {
 		img, card := makeFramedImage(tc.bars)
-		br := BoardRegionFromRect(card.Min.X, card.Min.Y, card.Max.X, card.Max.Y)
-		if got := ValidateBoard(img, br); got >= minBoardConfidence {
+		br := region.BoardRegionFromRect(card.Min.X, card.Min.Y, card.Max.X, card.Max.Y)
+		if got := ValidateBoard(img, br); got >= MinBoardConfidence {
 			t.Errorf("%s: カードを盤面として採用してしまう conf=%.2f", tc.name, got)
 		}
 		if d := DetectBoard(img); d != nil {
-			if got := ValidateBoard(img, d); got >= minBoardConfidence {
+			if got := ValidateBoard(img, d); got >= MinBoardConfidence {
 				t.Errorf("%s: 検出結果を採用してしまう region=%v conf=%.2f", tc.name, d.Bounds, got)
 			}
 		}
 	}
 	// 桟が内側にそろっていれば格子として認める（下限が効きすぎていないこと）
 	img, card := makeFramedImage([]int{1, 2, 3, 4, 5, 6, 7, 8})
-	br := BoardRegionFromRect(card.Min.X, card.Min.Y, card.Max.X, card.Max.Y)
+	br := region.BoardRegionFromRect(card.Min.X, card.Min.Y, card.Max.X, card.Max.Y)
 	if n := innerLines(colProjOf(img, br), 0, float64(card.Dx())/9); n != 8 {
 		t.Errorf("内側の縦線 8 本のうち %d 本しか数えていない", n)
 	}
 }
 
-func colProjOf(img image.Image, br *BoardRegion) []float64 {
-	_, col := lineProjections(BoxBlur(imaging.RGBAGray(img, br.Bounds), 2))
+func colProjOf(img image.Image, br *region.BoardRegion) []float64 {
+	_, col := lineProjections(imaging.BoxBlur(imaging.RGBAGray(img, br.Bounds), 2))
 	return col
 }

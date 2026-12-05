@@ -3,14 +3,16 @@ package suteme
 import (
 	"strings"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/testutil"
 )
 
 // Debug が「盤面と判定した矩形・その決め方・使った推論器・マスごとの結果」を
 // 揃えて返すこと。呼び出し側はこれだけで座標の問題か認識器の問題かを切り分ける。
 func TestRecognizeDebug(t *testing.T) {
-	img := makeBoardImage([]testPiece{
-		{row: 2, col: 3, gote: true},
-		{row: 6, col: 5},
+	img := testutil.MakeBoardImage([]testutil.Piece{
+		{Row: 2, Col: 3, Gote: true},
+		{Row: 6, Col: 5},
 	})
 	p := &stubPredictor{class: LabelToClass("K")}
 
@@ -34,8 +36,8 @@ func TestRecognizeDebug(t *testing.T) {
 	if d.RegionSource != RegionFromDetect && d.RegionSource != RegionFromWholeImage {
 		t.Errorf("RegionSource = %q", d.RegionSource)
 	}
-	if d.BoardColor != testBoardV {
-		t.Errorf("BoardColor = %d, want %d", d.BoardColor, testBoardV)
+	if d.BoardColor != testutil.BoardV {
+		t.Errorf("BoardColor = %d, want %d", d.BoardColor, testutil.BoardV)
 	}
 	if len(d.Cells) != 81 {
 		t.Fatalf("len(Cells) = %d, want 81", len(d.Cells))
@@ -78,8 +80,8 @@ func TestRecognizeDebug(t *testing.T) {
 // WithRect で座標を渡した場合は RegionSource がその旨を示し、
 // 矩形もそのまま載ること（信頼度でゲートしないので低くても採用される）。
 func TestRecognizeDebugRegionFromOption(t *testing.T) {
-	img := makeBoardImage(nil)
-	size := testCell * 9
+	img := testutil.MakeBoardImage(nil)
+	size := testutil.Cell * 9
 
 	r, err := Recognize(img, WithPredictor(&stubPredictor{}), WithRect(0, 0, size, size))
 	if err != nil {

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sort"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/testutil"
 )
 
 // emptiedCase は「駒があるのに分類器が空と言う」実例（data/emptied/cases.json）。
@@ -36,7 +38,7 @@ type emptiedCase struct {
 //   - 字画の細い「と」が空きと読まれる中継（同じ局面で矩形が 1px 違う 1 枚は読めている）
 //   - ゲーム画面で、直前の手のマスの赤い色付けの上の歩が空きと読まれる
 func TestEmptiedPiecesRead(t *testing.T) {
-	dir := findDataDir()
+	dir := testutil.FindDataDir()
 	if dir == "" {
 		t.Skip("data/ が無いのでスキップ")
 	}

@@ -1,4 +1,4 @@
-package suteme
+package detect
 
 import (
 	"bufio"
@@ -482,4 +482,18 @@ func readStripData(r io.Reader) ([]StripSample, error) {
 // ReadStripData は帯データ（1マス滑りの判定器）を io.Reader から読む。
 func ReadStripData(r io.Reader) ([]StripSample, error) {
 	return readStripData(fileio.AsPeeker(r))
+}
+
+// StripJudgeFrom は帯の判定器を io.Reader から作る（`SetStripJudge` に渡す）。
+func StripJudgeFrom(r io.Reader, name string) (*StripJudge, error) {
+	samples, err := ReadStripData(r)
+	if err != nil {
+		return nil, err
+	}
+	j := NewStripJudge(samples)
+	if j == nil {
+		return nil, fmt.Errorf("帯データが空です")
+	}
+	j.path = name
+	return j, nil
 }

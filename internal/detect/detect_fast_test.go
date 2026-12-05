@@ -1,4 +1,4 @@
-package suteme
+package detect
 
 import (
 	"image"
@@ -9,11 +9,15 @@ import (
 	"sort"
 	"testing"
 
+	"github.com/ShinteLab/suteme/internal/region"
+
+	"github.com/ShinteLab/suteme/internal/testutil"
+
 	"github.com/ShinteLab/suteme/internal/imaging"
 )
 
 // 盤面検出を速くした部分（grayplane.go ほか）が、**総当たりの旧実装と同じ答えを返す**こと。
-// 旧実装はここに写してある（`boxBlurNaive` と同じ流儀）。
+// 旧実装はここに写してある（`BoxBlurNaive` と同じ流儀）。
 
 // copyToRGBA は旧実装の「範囲 r を *image.RGBA へ写す」（原点は 0）。
 func copyToRGBA(img image.Image, r image.Rectangle) *image.RGBA {
@@ -43,7 +47,7 @@ func medianBrightnessNaive(img image.Image) uint8 {
 }
 
 // cellUniformityNaive は旧 `cellUniformitySkip`（マスを *image.RGBA に写して中央値を並べ替えで取る）。
-func cellUniformityNaive(img image.Image, br *BoardRegion, skip *[9][9]bool) float64 {
+func cellUniformityNaive(img image.Image, br *region.BoardRegion, skip *[9][9]bool) float64 {
 	medians := make([]uint8, 0, 81)
 	for r := 0; r < 9; r++ {
 		for c := 0; c < 9; c++ {
@@ -118,12 +122,12 @@ func lineProjectionsNaive(blurred *image.Gray) (row, col []float64) {
 }
 
 // gridAlignmentNaive は旧 `gridAlignment`（範囲を *image.RGBA に写して ConvertGray）。
-func gridAlignmentNaive(img image.Image, br *BoardRegion) float64 {
+func gridAlignmentNaive(img image.Image, br *region.BoardRegion) float64 {
 	b := br.Bounds.Intersect(img.Bounds())
 	if b.Dx() < 9*3 || b.Dy() < 9*3 {
 		return 0
 	}
-	rowProj, colProj := lineProjectionsNaive(boxBlurNaive(ConvertGray(copyToRGBA(img, b)), 2))
+	rowProj, colProj := lineProjectionsNaive(testutil.BoxBlurNaive(imaging.ConvertGray(copyToRGBA(img, b)), 2))
 	v, vOn := axisAlignmentOn(rowProj, float64(br.Bounds.Min.Y-b.Min.Y), float64(br.Bounds.Dy())/9)
 	h, hOn := axisAlignmentOn(colProj, float64(br.Bounds.Min.X-b.Min.X), float64(br.Bounds.Dx())/9)
 	if vOn < minLineStrength || hOn < minLineStrength {
@@ -132,7 +136,7 @@ func gridAlignmentNaive(img image.Image, br *BoardRegion) float64 {
 	return math.Min(v, h)
 }
 
-func validateBoardNaive(img image.Image, br *BoardRegion) float64 {
+func validateBoardNaive(img image.Image, br *region.BoardRegion) float64 {
 	u := cellUniformityNaive(img, br, nil)
 	if u == 0 {
 		return 0
@@ -167,41 +171,11 @@ func sobelNaive(src *image.Gray) *image.Gray {
 	return dst
 }
 
-// testImages は色の持ち方が違う画像（同じ盤の絵）。JPEG（YCbCr）と半透明の NRGBA は
-// `*image.RGBA` へ写すと 8bit に丸められるので、輝度の取り方の違いが出やすい。
-func testImages(t *testing.T) map[string]image.Image {
-	t.Helper()
-	board := makeBoardImage([]testPiece{{row: 2, col: 3, gote: true}, {row: 6, col: 5}, {row: 0, col: 0}})
-	rng := rand.New(rand.NewSource(1))
-	b := board.Bounds().Inset(-7) // 盤の外にも少し余白
-	rgba := image.NewRGBA(b)
-	nrgba := image.NewNRGBA(b)
-	ycc := image.NewYCbCr(b, image.YCbCrSubsampleRatio420)
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		for x := b.Min.X; x < b.Max.X; x++ {
-			v := 230
-			if (image.Point{x, y}).In(board.Bounds()) {
-				v = int(board.GrayAt(x, y).Y)
-			}
-			v += rng.Intn(21) - 10
-			v = minInt(maxInt(v, 0), 255)
-			c := color.RGBA{uint8(v), uint8(minInt(v+rng.Intn(40), 255)), uint8(v / 2), 255}
-			rgba.SetRGBA(x, y, c)
-			nrgba.SetNRGBA(x, y, color.NRGBA{c.R, c.G, c.B, uint8(128 + rng.Intn(128))})
-			yy, cb, cr := color.RGBToYCbCr(c.R, c.G, c.B)
-			ycc.Y[ycc.YOffset(x, y)] = yy
-			ycc.Cb[ycc.COffset(x, y)] = cb
-			ycc.Cr[ycc.COffset(x, y)] = cr
-		}
-	}
-	return map[string]image.Image{"rgba": rgba, "nrgba": nrgba, "ycbcr": ycc, "gray": board}
-}
-
 func TestRGBAGrayMatchesCopy(t *testing.T) {
-	for name, img := range testImages(t) {
+	for name, img := range testutil.ImageVariants(t) {
 		b := img.Bounds()
 		for _, r := range []image.Rectangle{b, image.Rect(b.Min.X+3, b.Min.Y+5, b.Max.X-11, b.Max.Y-2), image.Rect(40, 41, 97, 130)} {
-			want := ConvertGray(copyToRGBA(img, r))
+			want := imaging.ConvertGray(copyToRGBA(img, r))
 			for _, src := range []image.Image{img, imaging.WithGrayPlane(img, b), imaging.WithGrayPlane(img, r.Inset(4))} {
 				got := imaging.RGBAGray(src, r)
 				if got.Bounds() != r {
@@ -218,7 +192,7 @@ func TestRGBAGrayMatchesCopy(t *testing.T) {
 		}
 		// DetectBoard の近道: *image.RGBA なら ConvertGray(img) とも同じ
 		if _, ok := img.(*image.RGBA); ok {
-			want := ConvertGray(img)
+			want := imaging.ConvertGray(img)
 			got := imaging.RGBAGray(img, b)
 			for i := range want.Pix {
 				if want.Pix[i] != got.Pix[i] {
@@ -232,12 +206,12 @@ func TestRGBAGrayMatchesCopy(t *testing.T) {
 func TestCellUniformityMatchesCopy(t *testing.T) {
 	var skip [9][9]bool
 	skip[0][0], skip[4][5] = true, true
-	for name, img := range testImages(t) {
+	for name, img := range testutil.ImageVariants(t) {
 		b := img.Bounds()
-		for _, br := range []*BoardRegion{
-			BoardRegionFromRect(0, 0, testCell*9, testCell*9),
-			BoardRegionFromRect(-20, 10, testCell*9-15, testCell*9+30), // はみ出す窓
-			BoardRegionFromRect(b.Min.X, b.Min.Y, b.Max.X, b.Max.Y),
+		for _, br := range []*region.BoardRegion{
+			region.BoardRegionFromRect(0, 0, testutil.Cell*9, testutil.Cell*9),
+			region.BoardRegionFromRect(-20, 10, testutil.Cell*9-15, testutil.Cell*9+30), // はみ出す窓
+			region.BoardRegionFromRect(b.Min.X, b.Min.Y, b.Max.X, b.Max.Y),
 		} {
 			for _, sk := range []*[9][9]bool{nil, &skip} {
 				want := cellUniformityNaive(img, br, sk)
@@ -252,12 +226,12 @@ func TestCellUniformityMatchesCopy(t *testing.T) {
 }
 
 func TestValidateBoardMatchesNaive(t *testing.T) {
-	for name, img := range testImages(t) {
+	for name, img := range testutil.ImageVariants(t) {
 		b := img.Bounds()
-		for _, br := range []*BoardRegion{
-			BoardRegionFromRect(0, 0, testCell*9, testCell*9),
-			BoardRegionFromRect(testCell/2, 3, testCell*9+testCell/2, testCell*9+3), // 半マスずれ
-			BoardRegionFromRect(-20, 10, testCell*9-15, testCell*9+30),
+		for _, br := range []*region.BoardRegion{
+			region.BoardRegionFromRect(0, 0, testutil.Cell*9, testutil.Cell*9),
+			region.BoardRegionFromRect(testutil.Cell/2, 3, testutil.Cell*9+testutil.Cell/2, testutil.Cell*9+3), // 半マスずれ
+			region.BoardRegionFromRect(-20, 10, testutil.Cell*9-15, testutil.Cell*9+30),
 		} {
 			want := validateBoardNaive(img, br)
 			if got := ValidateBoard(img, br); got != want {
@@ -275,8 +249,8 @@ func TestValidateBoardMatchesNaive(t *testing.T) {
 }
 
 func TestLineProjectionsMatchesNaive(t *testing.T) {
-	for name, img := range testImages(t) {
-		g := BoxBlur(ConvertGray(img), 2)
+	for name, img := range testutil.ImageVariants(t) {
+		g := imaging.BoxBlur(imaging.ConvertGray(img), 2)
 		for _, sub := range []*image.Gray{g, g.SubImage(image.Rect(10, 12, 200, 170)).(*image.Gray)} {
 			wr, wc := lineProjectionsNaive(sub)
 			gr, gc := lineProjections(sub)
@@ -295,10 +269,10 @@ func TestLineProjectionsMatchesNaive(t *testing.T) {
 }
 
 func TestSobelMatchesNaive(t *testing.T) {
-	for name, img := range testImages(t) {
-		g := BoxBlur(ConvertGray(img), 2)
+	for name, img := range testutil.ImageVariants(t) {
+		g := imaging.BoxBlur(imaging.ConvertGray(img), 2)
 		for _, sub := range []*image.Gray{g, g.SubImage(image.Rect(10, 12, 200, 170)).(*image.Gray)} {
-			want, got := sobelNaive(sub), Sobel(sub)
+			want, got := sobelNaive(sub), imaging.Sobel(sub)
 			r := sub.Bounds()
 			for y := r.Min.Y; y < r.Max.Y; y++ {
 				for x := r.Min.X; x < r.Max.X; x++ {
@@ -331,8 +305,8 @@ func horizontalLinesThreshNaive(blurred *image.Gray) int {
 // 度数で取る分位が並べ替えと同じになること、線分の答えが変わらないこと
 // （線分そのものは閾値と |gy| だけで決まる）。
 func TestHorizontalLinesMatchesNaive(t *testing.T) {
-	for name, img := range testImages(t) {
-		g := BoxBlur(ConvertGray(img), 2)
+	for name, img := range testutil.ImageVariants(t) {
+		g := imaging.BoxBlur(imaging.ConvertGray(img), 2)
 		for _, sub := range []*image.Gray{g, g.SubImage(image.Rect(10, 12, 200, 170)).(*image.Gray), imaging.TransposeGray(g)} {
 			want := horizontalLinesThreshNaive(sub)
 			// 閾値を直接は返さないので、同じ閾値で線分を作る旧実装と突き合わせる
@@ -431,7 +405,7 @@ func TestPeakTableMatchesAxisAlignment(t *testing.T) {
 // 検出の答えが並列化・近道で変わらないこと（同じ画像を何度検出しても同じ、
 // *image.RGBA と同じ絵の *image.NRGBA（不透明）でも同じ）。
 func TestDetectBoardDeterministic(t *testing.T) {
-	imgs := testImages(t)
+	imgs := testutil.ImageVariants(t)
 	rgba := imgs["rgba"].(*image.RGBA)
 	opaque := image.NewNRGBA(rgba.Bounds())
 	draw.Draw(opaque, opaque.Bounds(), rgba, rgba.Bounds().Min, draw.Src)

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/ShinteLab/suteme/internal/detect"
+
 	"github.com/ShinteLab/core/sfen"
 )
 
@@ -52,10 +54,6 @@ const (
 // 学習データは `data/history.json` の画像と正解 SFEN から作り直せるので、
 // 履歴タブで全件を選んで学習し直せば v10 のファイルができる。
 var LegacyDataFiles []string
-
-// minBoardConfidence は盤面領域を採用する最低信頼度（ValidateBoard の値）。
-// これを下回る検出結果は「盤面ではない」として棄却する。
-const minBoardConfidence = 0.5
 
 // ErrBoardNotFound は画像から盤面領域を特定できなかったことを表す
 var ErrBoardNotFound = errors.New("盤面を検出できませんでした")
@@ -216,13 +214,13 @@ func Recognize(img image.Image, opts ...Option) (*Result, error) {
 // グリッド検出（DetectBoard）を第一候補とし、信頼度が足りない場合のみ
 // 「画像全体が盤面」の候補を試す。ikkyoku のガイド枠のように盤だけを
 // 切り出した画像はグリッド線が画像端に来て検出が外れるため。
-// どちらも minBoardConfidence に届かなければ nil を返す。
+// どちらも MinBoardConfidence に届かなければ nil を返す。
 func detectBoardRegion(img image.Image) (*BoardRegion, float64, RegionSource) {
 	best := DetectBoard(img)
 	conf := ValidateBoard(img, best) // br が nil なら 0
 	src := RegionFromDetect
 
-	if conf < minBoardConfidence {
+	if conf < detect.MinBoardConfidence {
 		b := img.Bounds()
 		whole := BoardRegionFromRect(b.Min.X, b.Min.Y, b.Max.X, b.Max.Y)
 		if c := ValidateBoard(img, whole); c > conf {
@@ -230,7 +228,7 @@ func detectBoardRegion(img image.Image) (*BoardRegion, float64, RegionSource) {
 		}
 	}
 
-	if conf < minBoardConfidence {
+	if conf < detect.MinBoardConfidence {
 		return nil, conf, src
 	}
 	return best, conf, src

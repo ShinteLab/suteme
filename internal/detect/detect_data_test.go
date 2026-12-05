@@ -1,10 +1,12 @@
-package suteme
+package detect
 
 import (
 	"image"
 	_ "image/png"
 	"math"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/testutil"
 )
 
 // detectTolCells は DetectBoard が手動指定座標からずれてよい範囲（マス単位）。
@@ -51,9 +53,9 @@ func TestDetectBoardMatchesManual(t *testing.T) {
 	SetStripJudge(nil) // nil = 判定器を使わない
 	t.Cleanup(ResetStripJudge)
 
-	dir, entries := loadSavedBoards(t)
+	dir, entries := testutil.LoadSavedBoards(t)
 
-	// 1 局面ぶんの測定結果。**判定とログは並列の外で行う**（mapSavedBoards の説明）
+	// 1 局面ぶんの測定結果。**判定とログは並列の外で行う**（MapSavedBoards の説明）
 	type res struct {
 		id             string
 		found          bool
@@ -62,7 +64,7 @@ func TestDetectBoardMatchesManual(t *testing.T) {
 		dx, dy, dw, dh float64
 		worst, conf    float64
 	}
-	rs := mapSavedBoards(dir, entries, func(e historyEntry, img image.Image) res {
+	rs := testutil.MapSavedBoards(dir, entries, func(e testutil.HistoryEntry, img image.Image) res {
 		r := res{id: e.ID, imgB: img.Bounds()}
 		man := image.Rect(e.Bounds.X1, e.Bounds.Y1, e.Bounds.X2, e.Bounds.Y2)
 		cw, ch := float64(man.Dx())/9, float64(man.Dy())/9
@@ -101,7 +103,7 @@ func TestDetectBoardMatchesManual(t *testing.T) {
 
 		if r.worst <= detectTolCells {
 			ok++
-			if r.conf < minBoardConfidence {
+			if r.conf < MinBoardConfidence {
 				t.Errorf("%s: 座標は合っている(最大 %.2fマス)のに conf=%.2f で棄却される", r.id, r.worst, r.conf)
 			}
 			continue
@@ -115,7 +117,7 @@ func TestDetectBoardMatchesManual(t *testing.T) {
 			continue
 		}
 		// それ以外で外した場合は、黙って通してはいけない（ValidateBoard が気付くこと）
-		if r.conf >= minBoardConfidence {
+		if r.conf >= MinBoardConfidence {
 			t.Errorf("%s: %.2fマスずれているのに conf=%.2f で採用される", r.id, r.worst, r.conf)
 		}
 	}
@@ -189,7 +191,7 @@ func TestDetectBoardCropInvariance(t *testing.T) {
 	SetStripJudge(nil) // 環境にファイルがあるかで結果が変わらないように
 	t.Cleanup(ResetStripJudge)
 
-	dir, entries := loadSavedBoards(t)
+	dir, entries := testutil.LoadSavedBoards(t)
 
 	type res struct {
 		id    string
@@ -198,7 +200,7 @@ func TestDetectBoardCropInvariance(t *testing.T) {
 		worst int
 		rects []image.Rectangle
 	}
-	rs := mapSavedBoards(dir, entries, func(e historyEntry, img image.Image) res {
+	rs := testutil.MapSavedBoards(dir, entries, func(e testutil.HistoryEntry, img image.Image) res {
 		r := res{id: e.ID}
 		man := image.Rect(e.Bounds.X1, e.Bounds.Y1, e.Bounds.X2, e.Bounds.Y2)
 		if man.Dx() < 90 || man.Dy() < 90 {

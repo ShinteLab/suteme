@@ -6,6 +6,8 @@ import (
 	"image/color"
 	"os"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/testutil"
 )
 
 // TestMain は向き照合データ（`orient_data_v3.bin`）の自動探索を止める。
@@ -31,72 +33,8 @@ func (s *stubPredictor) Predict(cell image.Image) (int, float64) {
 	return s.class, 1.0
 }
 
-const (
-	testCell   = 40  // 1マスの辺
-	testBoardV = 200 // 盤面の明るさ
-	testPieceV = 30  // 駒（暗いブロブ）の明るさ
-	testLineV  = 90  // グリッド線の明るさ
-)
-
-// testPiece は合成画像に置く駒。gote=true なら駒を180度回転して置く
-// （ClassifyCell は駒の幅プロファイルの重心が底辺側に寄ることで向きを決める）
-type testPiece struct {
-	row, col int
-	gote     bool
-}
-
-// makeBoardImage は 9x9 の合成盤面画像を作る。画像全体がちょうど盤面で、
-// 外枠も含めた 10x10 のグリッド線を引く。
-//
-// **グリッド線は省略できない。** ValidateBoard はマス割りが実際の格子線に
-// 乗っているかで信頼度を出すので、線の無い一様な板は「盤面ではない」と
-// 判定されて detectBoardRegion が nil を返す。実盤の画像には必ず線がある。
-func makeBoardImage(pieces []testPiece) *image.Gray {
-	size := testCell * 9
-	img := image.NewGray(image.Rect(0, 0, size, size))
-	for y := 0; y < size; y++ {
-		for x := 0; x < size; x++ {
-			img.SetGray(x, y, color.Gray{Y: testBoardV})
-		}
-	}
-	// グリッド線。右端・下端の線は画像内に収まるよう 1px 内側に引く
-	for i := 0; i <= 9; i++ {
-		p := i * testCell
-		if p >= size {
-			p = size - 1
-		}
-		for j := 0; j < size; j++ {
-			img.SetGray(p, j, color.Gray{Y: testLineV})
-			img.SetGray(j, p, color.Gray{Y: testLineV})
-		}
-	}
-	// 駒を模した台形。尖り側(apex)が狭く底辺側(base)が広い五角形の代用で、
-	// この上下の幅の差が向き判定の手がかりになる
-	const (
-		pieceH    = 26
-		apexW     = 8
-		baseW     = 26
-		pieceTopY = (testCell - pieceH) / 2
-	)
-	for _, p := range pieces {
-		for i := 0; i < pieceH; i++ {
-			w := apexW + (baseW-apexW)*i/(pieceH-1)
-			y := p.row*testCell + pieceTopY + i
-			if p.gote {
-				// 後手: 底辺が上
-				y = p.row*testCell + pieceTopY + (pieceH - 1 - i)
-			}
-			x0 := p.col*testCell + (testCell-w)/2
-			for x := x0; x < x0+w; x++ {
-				img.SetGray(x, y, color.Gray{Y: testPieceV})
-			}
-		}
-	}
-	return img
-}
-
 func TestLoadSFENWithEmptyBoard(t *testing.T) {
-	img := makeBoardImage(nil)
+	img := testutil.MakeBoardImage(nil)
 	p := &stubPredictor{class: LabelToClass("K")}
 
 	got, err := LoadSFENWith(img, p)
@@ -113,9 +51,9 @@ func TestLoadSFENWithEmptyBoard(t *testing.T) {
 
 func TestLoadSFENWithPieces(t *testing.T) {
 	// 端のマスは ExtractCell のパディングが画像外で切られるため内側に置く
-	img := makeBoardImage([]testPiece{
-		{row: 2, col: 3, gote: true},
-		{row: 6, col: 5},
+	img := testutil.MakeBoardImage([]testutil.Piece{
+		{Row: 2, Col: 3, Gote: true},
+		{Row: 6, Col: 5},
 	})
 	p := &stubPredictor{class: LabelToClass("K")}
 
@@ -133,9 +71,9 @@ func TestLoadSFENWithPieces(t *testing.T) {
 
 // 成駒は後手でも '+' を先頭に保ったまま小文字化されること
 func TestLoadSFENWithPromoted(t *testing.T) {
-	img := makeBoardImage([]testPiece{
-		{row: 4, col: 4, gote: true},
-		{row: 5, col: 4},
+	img := testutil.MakeBoardImage([]testutil.Piece{
+		{Row: 4, Col: 4, Gote: true},
+		{Row: 5, Col: 4},
 	})
 	p := &stubPredictor{class: LabelToClass("+P")}
 
@@ -167,7 +105,7 @@ func TestLoadSFENWithInvalidArgs(t *testing.T) {
 	if _, err := LoadSFENWith(nil, &stubPredictor{}); err == nil {
 		t.Error("画像 nil でエラーにならない")
 	}
-	if _, err := LoadSFENWith(makeBoardImage(nil), nil); !errors.Is(err, ErrNoPredictor) {
+	if _, err := LoadSFENWith(testutil.MakeBoardImage(nil), nil); !errors.Is(err, ErrNoPredictor) {
 		t.Error("推論器 nil で ErrNoPredictor にならない")
 	}
 }
@@ -178,7 +116,7 @@ func TestLoadSFENUsesSetPredictor(t *testing.T) {
 	SetPredictor(p)
 	defer SetPredictor(nil)
 
-	got, err := LoadSFEN(makeBoardImage([]testPiece{{row: 4, col: 4}}))
+	got, err := LoadSFEN(testutil.MakeBoardImage([]testutil.Piece{{Row: 4, Col: 4}}))
 	if err != nil {
 		t.Fatalf("LoadSFEN: %v", err)
 	}

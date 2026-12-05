@@ -63,7 +63,7 @@ LoadSFEN(img)
   ↓ detectBoardRegion: DetectBoard → 信頼度不足なら「画像全体が盤面」で再評価
   │   ※ ikkyoku のガイド枠のように盤だけを切り出した画像はグリッド線が
   │      画像端に来て DetectBoard が外れるため
-  │   ValidateBoard の値が minBoardConfidence(0.5) 未満なら ErrBoardNotFound
+  │   ValidateBoard の値が MinBoardConfidence(0.5) 未満なら ErrBoardNotFound
   ↓ RecognizeBoard
 SFEN 盤面文字列
 ```

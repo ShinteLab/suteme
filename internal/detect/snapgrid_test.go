@@ -1,9 +1,11 @@
-package suteme
+package detect
 
 import (
 	"image"
 	"math"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // cropTo は画像の一部を原点 (0,0) に寄せて切り出す（キャプチャの枠を変える代用）
@@ -91,7 +93,7 @@ func TestSnapToGridKeepsRegionWithoutLines(t *testing.T) {
 	for i := range img.Pix {
 		img.Pix[i] = 180
 	}
-	br := BoardRegionFromRect(50, 50, 320, 344)
+	br := region.BoardRegionFromRect(50, 50, 320, 344)
 	if got := SnapToGrid(img, br); got.Bounds != br.Bounds {
 		t.Errorf("線の無い画像で窓が動いた: %v → %v", br.Bounds, got.Bounds)
 	}
@@ -103,7 +105,7 @@ func TestSnapToGridDoesNotSlipACell(t *testing.T) {
 	t.Cleanup(ResetStripJudge)
 	img := makeSceneImage()
 	// わざと 1マス上へずらした窓を渡す
-	br := BoardRegionFromRect(sceneX, sceneY-sceneCellH, sceneX+sceneCellW*9, sceneY+sceneCellH*8)
+	br := region.BoardRegionFromRect(sceneX, sceneY-sceneCellH, sceneX+sceneCellW*9, sceneY+sceneCellH*8)
 	got := SnapToGrid(img, br)
 	if d := absInt(got.Bounds.Min.Y - br.Bounds.Min.Y); d > sceneCellH/2 {
 		t.Errorf("1マス滑った: %v → %v", br.Bounds, got.Bounds)

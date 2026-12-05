@@ -1,4 +1,4 @@
-package suteme
+package detect
 
 import (
 	"image"

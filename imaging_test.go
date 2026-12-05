@@ -4,43 +4,9 @@ import (
 	"image"
 	"math/rand"
 	"testing"
-)
 
-// boxBlurNaive は BoxBlur の素直な実装（(2r+1)^2 の窓を毎回舐める）。
-// **高速化した BoxBlur の答えが変わっていないことを測るためだけに置いてある。**
-// 検出・分類・帯判定はすべてこの値の上に乗っているので、
-// 「速いが少し違う」は許容できない（学習データの版が上がることになる）。
-func boxBlurNaive(src *image.Gray, radius int) *image.Gray {
-	bounds := src.Bounds()
-	dst := image.NewGray(bounds)
-	size := 2*radius + 1
-	div := size * size
-	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
-		for x := bounds.Min.X; x < bounds.Max.X; x++ {
-			sum := 0
-			for dy := -radius; dy <= radius; dy++ {
-				for dx := -radius; dx <= radius; dx++ {
-					ny, nx := y+dy, x+dx
-					if ny < bounds.Min.Y {
-						ny = bounds.Min.Y
-					}
-					if ny >= bounds.Max.Y {
-						ny = bounds.Max.Y - 1
-					}
-					if nx < bounds.Min.X {
-						nx = bounds.Min.X
-					}
-					if nx >= bounds.Max.X {
-						nx = bounds.Max.X - 1
-					}
-					sum += int(src.GrayAt(nx, ny).Y)
-				}
-			}
-			dst.Pix[dst.PixOffset(x, y)] = uint8(sum / div)
-		}
-	}
-	return dst
-}
+	"github.com/ShinteLab/suteme/internal/testutil"
+)
 
 // TestBoxBlurMatchesNaive は分離版がビット単位で同じ答えを返すことを確かめる。
 // 窓より小さい画像・非ゼロ原点・部分画像（Stride > 幅）も含める。
@@ -67,7 +33,7 @@ func TestBoxBlurMatchesNaive(t *testing.T) {
 		{"radius5", fill(image.NewGray(image.Rect(0, 0, 64, 48))), 5},
 	}
 	for _, c := range cases {
-		got, want := BoxBlur(c.img, c.radius), boxBlurNaive(c.img, c.radius)
+		got, want := BoxBlur(c.img, c.radius), testutil.BoxBlurNaive(c.img, c.radius)
 		if got.Bounds() != want.Bounds() {
 			t.Errorf("%s: bounds %v want %v", c.name, got.Bounds(), want.Bounds())
 			continue
@@ -88,7 +54,7 @@ func TestBoxBlurMatchesNaive(t *testing.T) {
 	if sub.Stride == sub.Bounds().Dx() {
 		t.Fatal("部分画像になっていない（Stride == 幅）")
 	}
-	got, want := BoxBlur(sub, 2), boxBlurNaive(sub, 2)
+	got, want := BoxBlur(sub, 2), testutil.BoxBlurNaive(sub, 2)
 	b := got.Bounds()
 	for y := b.Min.Y; y < b.Max.Y; y++ {
 		for x := b.Min.X; x < b.Max.X; x++ {

@@ -1,10 +1,11 @@
-package suteme
+package testutil
 
 import (
 	"encoding/json"
 	"image"
 	_ "image/png"
 	"os"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"testing"
@@ -27,10 +28,66 @@ import (
 // ログの並びも合否も逐次版と同じになる（並列にした証拠がテストの出力に
 // 出ないのが正しい）。
 
-// loadSavedBoards は data/history.json を読む。無ければテストをスキップする。
-func loadSavedBoards(t *testing.T) (string, []historyEntry) {
+// HistoryFile は学習用Webサーバが保存した局面の一覧（`data/history.json`）のうち、テストが読む分。
+type HistoryFile struct {
+	Entries []HistoryEntry `json:"entries"`
+}
+
+type HistoryEntry struct {
+	ID     string `json:"id"`
+	SFEN   string `json:"sfen"`
+	Bounds struct {
+		X1, Y1, X2, Y2 int
+	} `json:"board_bounds"`
+}
+
+// FindDataDir は保存済み局面（`data/history.json`）のあるディレクトリを返す。無ければ ""。
+//
+// **データをリポジトリの外に置いているなら `SUTEME_DATA_DIR` で渡す**（`data/` と学習データを
+// 持つディレクトリ。学習サーバに位置引数で渡すものと同じ）。渡さないと、データを使う
+// テストは全部スキップになる（＝通ったように見える）。
+func FindDataDir() string {
+	if d := os.Getenv("SUTEME_DATA_DIR"); d != "" {
+		if _, err := os.Stat(d + "/data/history.json"); err == nil {
+			return d + "/data"
+		}
+	}
+	// モジュールのルート（通常）と、worktree なら本体のルート（.claude/worktrees/<name>/ の 3 つ上）。
+	// テストはパッケージのディレクトリで走るので、カレントではなくモジュールのルートから引く
+	root := moduleRoot()
+	if root == "" {
+		return ""
+	}
+	for _, d := range []string{filepath.Join(root, "data"), filepath.Join(root, "..", "..", "..", "data")} {
+		if _, err := os.Stat(filepath.Join(d, "history.json")); err == nil {
+			return d
+		}
+	}
+	return ""
+}
+
+// moduleRoot はカレントから上へたどって go.mod のあるディレクトリを返す。無ければ ""。
+func moduleRoot() string {
+	d, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(d, "go.mod")); err == nil {
+			return d
+		}
+		up := filepath.Dir(d)
+		if up == d {
+			return ""
+		}
+		d = up
+	}
+}
+
+// LoadSavedBoards は data/history.json を読む。無ければテストをスキップする。
+func LoadSavedBoards(t *testing.T) (string, []HistoryEntry) {
 	t.Helper()
-	dir := findDataDir()
+	dir := FindDataDir()
 	if dir == "" {
 		t.Skip("data/history.json が無いのでスキップ")
 	}
@@ -39,20 +96,20 @@ func loadSavedBoards(t *testing.T) (string, []historyEntry) {
 		t.Skip(err)
 	}
 	defer f.Close()
-	var h historyFile
+	var h HistoryFile
 	if err := json.NewDecoder(f).Decode(&h); err != nil {
 		t.Fatalf("history.json: %v", err)
 	}
 	return dir, h.Entries
 }
 
-// mapSavedBoards は各局面の画像を読んで fn に渡し、**入力順**の結果を返す。
+// MapSavedBoards は各局面の画像を読んで fn に渡し、**入力順**の結果を返す。
 // 画像が開けない・壊れている局面は結果に入らない（逐次版の `continue` と同じ）。
 //
 // fn は**複数のゴルーチンから同時に呼ばれる**ので、t.Log / t.Error を
 // 呼んではいけない（並びが崩れるうえ、どの局面のログか分からなくなる）。
 // 報告は戻り値に積んで、呼び出し側が順に処理する。
-func mapSavedBoards[T any](dir string, entries []historyEntry, fn func(historyEntry, image.Image) T) []T {
+func MapSavedBoards[T any](dir string, entries []HistoryEntry, fn func(HistoryEntry, image.Image) T) []T {
 	type slot struct {
 		val T
 		ok  bool
