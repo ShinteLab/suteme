@@ -97,7 +97,7 @@ func stripSamplesFromHistory(e HistoryEntry) ([]suteme.StripSample, error) {
 //
 // 画像は上書き保存されうるので**更新時刻と大きさで確かめる**。
 // 盤面座標を引き直しても帯は変わるので**座標もキーに入れる**
-// （サムネイル `thumb.go` や見た目の署名 `sigCache` と同じ流儀）。
+// （サムネイル `thumb.go` と同じ流儀）。
 var (
 	stripMu    sync.Mutex
 	stripCache = map[string]cachedStrips{}

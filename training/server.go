@@ -104,12 +104,11 @@ type HistoryEntry struct {
 	// Hash は登録された画像そのもののハッシュ。API のリトライで同じ局面が
 	// 増えないようにするためだけに使う
 	Hash string `json:"hash,omitempty"`
-	// Look は**人が付けた「盤の見た目」の名前**（同じ中継・同じゲーム画面なら同じ名前）。
+	// Look は**以前に人が付けた「盤の見た目」の名前**（2026-08 までの 83 局面だけ）。
 	//
-	// 認識率は局面数より「同じ見た目が何枚あるか」で決まるので、集まり方を測るには
-	// 見た目で束ねる必要がある。**機械には決められない**（画像サイズは撮るたびに
-	// 変わるので当てにならず、同じ放送でも実盤・大盤・ゲーム画面は別の見た目）。
-	// 空なら未判定で、`coverage.go` が署名から候補を出すだけ
+	// 今は付ける画面が無い。見た目は機械が局面どうしの助け合いで束ねる（lookgroup.go）が、
+	// 付いている名前はそこで 2 つに使う: 束ねるしきい値の校正と、同じ名前の局面を
+	// 同じ束にまとめること。**消さないこと**（保存し直しても引き継ぐ）
 	Look string `json:"look,omitempty"`
 	// SavedFrom は**最後に保存した接続元**（このマシンなら "local"、外ならその IP。`savedFrom`）。
 	// ユーザ（アカウント）を作らないので、誤った入力を辿るときの代わりの手掛かり。
@@ -291,8 +290,6 @@ func ServeWith(o ServeOptions) error {
 	mux.HandleFunc("/api/evaluate", handleEvaluate)
 	mux.HandleFunc("/api/evaluations", handleEvaluations)
 	mux.HandleFunc("/api/evaluations/", handleEvaluations)
-	mux.HandleFunc("/api/coverage", handleCoverage)
-	mux.HandleFunc("/api/look", handleLook)
 	mux.HandleFunc("/api/negative", handleNegatives)
 	mux.HandleFunc("/api/negative/", handleNegativeItem)
 	mux.HandleFunc("/api/status", handleStatus)

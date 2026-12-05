@@ -20,9 +20,7 @@ import (
 //
 //	SUTEME_COVERAGE=1 go test -run TestSourceCoverage -timeout 60m -v ./training
 //
-// 束ね方は本番と同じ（`lookGroups`）。**人が付けた見た目（`HistoryEntry.Look`）が
-// 優先で、付いていないものは署名の候補**。判定が進んでいないうちは候補ベースの
-// 暫定値なので、数字もそのつもりで読むこと。
+// 束ね方は本番と同じ（`machineLookGroups`。局面どうしの助け合いで機械が束ねる）。
 //
 // 2 通りで測る。**1 枚しかない出所ではこの 2 つは同じ値**になる。
 //
@@ -78,30 +76,21 @@ func TestSourceCoverage(t *testing.T) {
 		})
 	}
 
-	// 本番と同じ束ね方。人が付けた名前が優先、無ければ署名の候補
-	named, proposed := lookGroups(h.Entries)
+	// 本番と同じ束ね方（評価タブの見た目LOO と同じ。機械が助け合いで束ねる）
+	g, err := machineLookGroups(h.Entries)
+	if err != nil {
+		t.Fatal(err)
+	}
 	source := make(map[string]string, len(boards))
 	count := make(map[string]int, len(boards))
-	for look, ids := range named {
-		for _, id := range ids {
-			source[id] = look
-			count[look]++
-		}
-	}
-	for i, ids := range proposed {
-		look := fmt.Sprintf("候補%d", i+1)
-		for _, id := range ids {
-			source[id] = look
-			count[look]++
-		}
-	}
 	for i := range boards {
-		if s, ok := source[boards[i].id]; ok {
-			boards[i].source = s
+		if k := g.Group[boards[i].id]; k > 0 {
+			boards[i].source = fmt.Sprintf("束%d", k)
 		} else {
-			boards[i].source = "（不明）" // 署名が作れなかった局面
-			count["（不明）"]++
+			boards[i].source = "（不明）" // 確認されていない局面など
 		}
+		source[boards[i].id] = boards[i].source
+		count[boards[i].source]++
 	}
 
 	// score は指定した局面を、除外条件つきの k-NN で読んだときの一致マス数
@@ -175,7 +164,7 @@ func TestSourceCoverage(t *testing.T) {
 		return pct(a.sourceOK, a.sourceAll) < pct(b.sourceOK, b.sourceAll)
 	})
 
-	t.Logf("局面 %d / 見た目 %d（人が判定済み %d）", len(boards), len(stats), len(named))
+	t.Logf("局面 %d / 見た目 %d（しきい値 %.3f）", len(boards), len(stats), g.Threshold)
 	t.Logf("%-16s %4s %10s %10s", "見た目", "枚数", "局面LOO", "見た目LOO")
 	for _, s := range keys {
 		st := stats[s]
