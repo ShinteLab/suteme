@@ -263,7 +263,7 @@ SFEN 文字列を生成 → ValidatePieces で駒数検証
 - 駒種は最近傍 1 件（k=1）。クラスの偏りを補正しない
 - **確信度（`pieceConf`）の尺度は ikkyoku がマスごとの費用に使っている。** 変えるなら ikkyoku 側も直す
 - 空の判定の上限（`emptyMatchMax`）を外して距離の比較だけにしない（初めて見る盤の駒が空に飲まれる）
-- 分類器の空判定の境目は盤ごとに引き直す（`BoardEmptyCover`）。上限 `emptyCoverHigh`(0.30) を緩めない
+- 分類器の空判定の境目は盤ごとに引き直す（`BoardEmptyCover`）。上限 `EmptyCoverHigh`(0.30) を緩めない
 - `ExtractCell` の余白は盤の外枠で切る。`cellBoardColor` を余白抜きで取らない
 - 推論器を並列に呼んでよいかは推論器が決める（`ConcurrentPredictor`）。名乗らない推論器は逐次
 

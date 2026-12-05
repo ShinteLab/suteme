@@ -387,7 +387,7 @@ NewBoardOrient で盤ごとの空判定の境目を決める（同上、1回。B
   ↓
 各マス画像
   ↓ BoardOrient.Classify(cell, 地色, Predictor)
-  │   classifyCellDetail で 空/駒 を決め（画像処理）、
+  │   ClassifyCellDetailMax で 空/駒 を決め（画像処理）、
   │   駒の向きは Predictor との回転照合で決める
   │   （照合できない推論器なら分類器の幅プロファイルに落ちる）
   │   └ 分類器が空でも、被覆率が境目の 7 割以上か測れないマスは k-NN と照合し、

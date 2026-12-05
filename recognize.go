@@ -7,6 +7,10 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/ShinteLab/suteme/internal/classify"
+
+	"github.com/ShinteLab/suteme/internal/region"
+
 	"github.com/ShinteLab/suteme/internal/imaging"
 
 	"github.com/ShinteLab/core/sfen"
@@ -22,7 +26,7 @@ import (
 // 逆方向（分類が空・推論が駒）は、被覆率が境目に近いか測れなかったマスに限って
 // 駒サンプルとの照合が十分近ければ覆す（`overturnEmpty`）。以前は「向きが決まらない」
 // として覆さなかったが、向きは回転照合で決められる。
-func RecognizeBoard(img image.Image, br *BoardRegion, m Predictor) string {
+func RecognizeBoard(img image.Image, br *region.BoardRegion, m Predictor) string {
 	board, _, _, _ := recognizeBoardDetail(img, br, m)
 	return board
 }
@@ -35,11 +39,11 @@ func RecognizeBoard(img image.Image, br *BoardRegion, m Predictor) string {
 // k-NN は全件走査なので学習データが増えるほどここが伸びる。
 // **結果はマスごとに決まった場所へ書く**ので、並びも答えも逐次版と同じ
 // （並列にした痕跡が出力に出ないのが正しい）。
-func recognizeBoardDetail(img image.Image, br *BoardRegion, m Predictor) (string, []CellDebug, uint8, float64) {
+func recognizeBoardDetail(img image.Image, br *region.BoardRegion, m Predictor) (string, []CellDebug, uint8, float64) {
 	// 各マスの SFEN 表記("" は空マス)を組み立て、盤面文字列化(空マスの
 	// ランレングス圧縮・段区切り)は core/sfen に委譲する。
 	var grid [9][9]string
-	bc := BoardColor(img, br)
+	bc := region.BoardColor(img, br)
 	hidden := hiddenCells(img, br, bc)
 	// マスの切り出しが読む輝度を、盤の範囲ぶん先に作っておく（grayplane.go。
 	// `ExtractCell` が RGBA へ写したものと同じ輝度のグレースケールを返すようになる）
@@ -66,14 +70,14 @@ func recognizeBoardDetail(img image.Image, br *BoardRegion, m Predictor) (string
 		if cc.overturned {
 			cur.PieceBy = "match"
 		}
-		if cat == CellEmpty {
+		if cat == classify.CellEmpty {
 			return
 		}
 
 		if m != nil {
 			// 駒種を推論（後手は180度回転して先手向きに正規化）
 			ncell := cell
-			if cat == CellPieceDown {
+			if cat == classify.CellPieceDown {
 				ncell = imaging.Rotate180(cell)
 			}
 			class, conf := cc.class, cc.conf
@@ -85,7 +89,7 @@ func recognizeBoardDetail(img image.Image, br *BoardRegion, m Predictor) (string
 				return
 			}
 			base := ClassToBaseLabel(class)
-			if cat == CellPieceDown {
+			if cat == classify.CellPieceDown {
 				if len(base) > 0 {
 					if base[0] == '+' {
 						grid[r][c] = "+" + strings.ToLower(base[1:])
@@ -172,7 +176,7 @@ type CellDebug struct {
 	// Rect は切り出しに使った矩形（ExtractCell の 15% 拡張は含まない）。
 	Rect image.Rectangle `json:"rect"`
 	// Category は最終的に採用した 空/先手/後手（0=空 / 1=先手 / 2=後手）。
-	Category CellCategory `json:"category"`
+	Category classify.CellCategory `json:"category"`
 	// OrientBy は向きの決め方。回転照合で決めたなら "match"、
 	// 照合できず分類器の幅プロファイルに落ちたときは ""。
 	// 推論器が `OrientationMatcher` を実装していれば通常は "match" になる。

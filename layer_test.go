@@ -24,10 +24,6 @@ import (
 // AGENTS.md の表と食い違わせないこと。internal パッケージの窓口 `<pkg>_api.go` は公開 API の層に数える。
 var fileLayers = map[string]string{
 
-	"region.go": layerRegion,
-
-	"classify.go": layerClassify,
-
 	"detect.go":   layerDetect,
 	"segment.go":  layerDetect,
 	"validate.go": layerDetect,

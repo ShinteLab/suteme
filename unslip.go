@@ -13,6 +13,8 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/ShinteLab/suteme/internal/region"
+
 	"github.com/ShinteLab/suteme/internal/imaging"
 
 	"github.com/ShinteLab/suteme/internal/fileio"
@@ -252,7 +254,7 @@ func stripVisibleEnough(r, bounds image.Rectangle) bool {
 // **絶対スコア（四辺の合計など）にしてはいけない。** 窓ごとに測る帯が
 // 変わるので候補間の比較にならない。実測で 0.5マス以内が 136 → 113 まで落ちる。
 // 比べるのは「失う帯」と「得る帯」の 2 本だけにすること。
-func unslipByJudge(img image.Image, br *BoardRegion, j *StripJudge) *BoardRegion {
+func unslipByJudge(img image.Image, br *region.BoardRegion, j *StripJudge) *region.BoardRegion {
 	if br == nil || j == nil {
 		return br
 	}
@@ -290,7 +292,7 @@ func unslipByJudge(img image.Image, br *BoardRegion, j *StripJudge) *BoardRegion
 		}
 		if d := j.BoardScore(gain) - j.BoardScore(lost); d > bestGain {
 			bestGain = d
-			best = BoardRegionFromRect(moved.Min.X, moved.Min.Y, moved.Max.X, moved.Max.Y)
+			best = region.BoardRegionFromRect(moved.Min.X, moved.Min.Y, moved.Max.X, moved.Max.Y)
 		}
 	}
 	return best

@@ -1,8 +1,10 @@
-package suteme
+package classify
 
 import (
 	"image"
 	"sort"
+
+	"github.com/ShinteLab/suteme/internal/region"
 
 	"github.com/ShinteLab/suteme/internal/imaging"
 )
@@ -41,7 +43,7 @@ const (
 	pieceDiffFrac = 0.12
 	// pieceDiffMin は明度差の下限（暗い盤で割合が小さくなりすぎるのを防ぐ）
 	pieceDiffMin = 12.0
-	// emptyCoverMax はこの被覆率未満を空マスと見なす。
+	// EmptyCoverMax はこの被覆率未満を空マスと見なす。
 	// 空マスは盤の地色そのものなので被覆率はほぼ 0 になる（実測 51 局面 2428 マスで
 	// 中央値 0.007・9割が 0.029 以下）。駒との間は本来かなり開いている。
 	//
@@ -60,11 +62,11 @@ const (
 	//
 	// 0.12 でも同等だが、木目の盤の駒の下限が 0.130 なので余裕が 1 割も無い。
 	// 空マス側は 0.10 まで上げても 1 件しか増えないので、下限から離せる 0.10 を採る。
-	emptyCoverMax = 0.10
-	// emptyCoverGap / emptyCoverHigh は盤ごとに空/駒の境目を引き直すための帯。
-	// 詳細は adaptiveEmptyCover。
+	EmptyCoverMax = 0.10
+	// emptyCoverGap / EmptyCoverHigh は盤ごとに空/駒の境目を引き直すための帯。
+	// 詳細は AdaptiveEmptyCover。
 	emptyCoverGap  = 0.10
-	emptyCoverHigh = 0.30
+	EmptyCoverHigh = 0.30
 	// gridLineFrac はこの割合以上を占める行・列をグリッド線／盤外と見なして除外する。
 	// グリッド線は行または列の全体を貫くが、駒はマスの端まで届かない
 	gridLineFrac = 0.90
@@ -103,24 +105,24 @@ func ClassifyCellWith(cell image.Image, boardColor uint8) CellCategory {
 // 向きは常に回転照合で決める（`classifyCellInfo`）。この確信度は
 // 観測用として残してある。
 func ClassifyCellDetail(cell image.Image, boardColor uint8) (CellCategory, float64) {
-	return classifyCellDetail(cell, boardColor, emptyCoverMax)
+	return ClassifyCellDetailMax(cell, boardColor, EmptyCoverMax)
 }
 
-// classifyCellDetail は空判定のしきい値を差し替えられる ClassifyCellDetail。
-// 盤全体を扱えるなら adaptiveEmptyCover で求めた値を渡す。
-func classifyCellDetail(cell image.Image, boardColor uint8, emptyMax float64) (CellCategory, float64) {
-	cat, margin, _ := classifyCellCover(cell, boardColor, emptyMax)
+// ClassifyCellDetailMax は空判定のしきい値を差し替えられる ClassifyCellDetail。
+// 盤全体を扱えるなら AdaptiveEmptyCover で求めた値を渡す。
+func ClassifyCellDetailMax(cell image.Image, boardColor uint8, emptyMax float64) (CellCategory, float64) {
+	cat, margin, _ := ClassifyCellCover(cell, boardColor, emptyMax)
 	return cat, margin
 }
 
-// classifyCellCover は classifyCellDetail に加えて一次マスクの被覆率を返す。
-// **マスクが作れなかったマスでは -1**（`coverUnmeasured`。マスのほぼ全体が
+// ClassifyCellCover は ClassifyCellDetailMax に加えて一次マスクの被覆率を返す。
+// **マスクが作れなかったマスでは -1**（`CoverUnmeasured`。マスのほぼ全体が
 // 地色と違って全列がグリッド線として落ちた、など）。被覆率は空判定の材料そのもので、
 // 分類器が空と言ったマスを推論器に回すかどうかと観測（`CellDebug.Cover`）に使う。
-func classifyCellCover(cell image.Image, boardColor uint8, emptyMax float64) (CellCategory, float64, float64) {
+func ClassifyCellCover(cell image.Image, boardColor uint8, emptyMax float64) (CellCategory, float64, float64) {
 	local := cellBoardColor(cell)
 	m := newCellMaskSign(cell, local, boardColor, signBoth)
-	cover := float64(coverUnmeasured)
+	cover := float64(CoverUnmeasured)
 	if m != nil {
 		cover = m.cover
 	}
@@ -128,8 +130,8 @@ func classifyCellCover(cell image.Image, boardColor uint8, emptyMax float64) (Ce
 	return cat, margin, cover
 }
 
-// coverUnmeasured は被覆率を測れなかったマスの印（`classifyCellCover`）。
-const coverUnmeasured = -1
+// CoverUnmeasured は被覆率を測れなかったマスの印（`ClassifyCellCover`）。
+const CoverUnmeasured = -1
 
 // classifyCellMask は一次マスク（signBoth）を作り終えたところから先。
 // 盤ごとのしきい値を決めるために 81 マスの被覆率を先に取る呼び出し側
@@ -203,9 +205,9 @@ func ClassifyCell(cell image.Image) CellCategory {
 }
 
 // ClassifyBoard は盤面の全81マスを分類する
-func ClassifyBoard(img image.Image, br *BoardRegion) [9][9]CellCategory {
+func ClassifyBoard(img image.Image, br *region.BoardRegion) [9][9]CellCategory {
 	var result [9][9]CellCategory
-	bc := BoardColor(img, br)
+	bc := region.BoardColor(img, br)
 	cells, emptyMax := boardCells(img, br, bc)
 	for _, w := range cells {
 		result[w.row][w.col], _ = classifyCellMask(w.img, bc, w.local, w.mask, emptyMax)
@@ -225,9 +227,9 @@ type cellWork struct {
 
 // boardCells は盤の全マスを 1 回だけ切り出し、あわせて
 // 空判定の境目（`BoardEmptyCover` と同じもの）を返す。
-func boardCells(img image.Image, br *BoardRegion, boardColor uint8) ([]cellWork, float64) {
+func boardCells(img image.Image, br *region.BoardRegion, boardColor uint8) ([]cellWork, float64) {
 	if img == nil || br == nil {
-		return nil, emptyCoverMax
+		return nil, EmptyCoverMax
 	}
 	works := make([]cellWork, 0, 81)
 	cov := make([]float64, 0, 81)
@@ -245,25 +247,25 @@ func boardCells(img image.Image, br *BoardRegion, boardColor uint8) ([]cellWork,
 			}
 		}
 	}
-	return works, adaptiveEmptyCover(cov)
+	return works, AdaptiveEmptyCover(cov)
 }
 
 // BoardEmptyCover は盤ごとの「空マスと見なす被覆率の上限」を求める。
 //
-// **定数 `emptyCoverMax`(0.10) は空マスの側に近すぎる。** 空マスの被覆率は
+// **定数 `EmptyCoverMax`(0.10) は空マスの側に近すぎる。** 空マスの被覆率は
 // どの盤でもほぼ 0 だが、木目・グリッド線・盤に描かれた模様があると 0.10〜0.14 まで
 // 上がる。実測（桜の絵柄の盤 3 局面）で、空マスの最大 0.126〜0.142 に対し
 // 駒マスの最小は 0.404〜0.407 と**大きく開いている**のに、境目が 0.10 に
 // 固定されているせいで空 15 マスが駒に化けていた。
 //
 // **かといって定数を上げてはいけない。** 駒の色が盤の地色とほぼ同じ木目の盤では
-// 駒の被覆率が 0.13〜0.27 まで落ちる（`emptyCoverMax` の項）。0.15 にすると
+// 駒の被覆率が 0.13〜0.27 まで落ちる（`EmptyCoverMax` の項）。0.15 にすると
 // 保存済み 118 局面で駒→空が 8 → 71 件になる。
 //
-// そこで**その盤の 81 マスの被覆率を並べ、`emptyCoverMax` から
-// `emptyCoverHigh`(0.30) までの帯の中で最も広い空隙**を探す。
+// そこで**その盤の 81 マスの被覆率を並べ、`EmptyCoverMax` から
+// `EmptyCoverHigh`(0.30) までの帯の中で最も広い空隙**を探す。
 // 空隙が `emptyCoverGap`(0.10) 以上あればその中点を境目にし、
-// 無ければ `emptyCoverMax` のまま。空と駒が分かれている盤だけ境目が動く。
+// 無ければ `EmptyCoverMax` のまま。空と駒が分かれている盤だけ境目が動く。
 //
 // 実測（保存済み 118 局面 / 9558 マス、手動座標・分類器のみ）:
 //
@@ -273,50 +275,50 @@ func boardCells(img image.Image, br *BoardRegion, boardColor uint8) ([]cellWork,
 //	余白のクリップ         97.29%     16     10   233
 //	**両方**             **97.39%**  **6**   10  **233**
 //
-// **上限 `emptyCoverHigh` を 0.35 に緩めてはいけない。** 木目の盤の駒が
+// **上限 `EmptyCoverHigh` を 0.35 に緩めてはいけない。** 木目の盤の駒が
 // 境目の下に入り、駒→空が 10 → 114 件に崩れる。0.30 と 0.35 の間が崖。
-func BoardEmptyCover(img image.Image, br *BoardRegion, boardColor uint8) float64 {
+func BoardEmptyCover(img image.Image, br *region.BoardRegion, boardColor uint8) float64 {
 	_, emptyMax := boardCells(img, br, boardColor)
 	return emptyMax
 }
 
-// adaptiveEmptyCover は被覆率の並びから空/駒の境目を返す（`BoardEmptyCover`）。
-func adaptiveEmptyCover(cov []float64) float64 {
+// AdaptiveEmptyCover は被覆率の並びから空/駒の境目を返す（`BoardEmptyCover`）。
+func AdaptiveEmptyCover(cov []float64) float64 {
 	v := make([]float64, 0, len(cov))
 	for _, x := range cov {
-		if x > emptyCoverMax {
+		if x > EmptyCoverMax {
 			v = append(v, x)
 		}
 	}
 	sort.Float64s(v)
 
-	best, bestGap := emptyCoverMax, 0.0
-	prev := emptyCoverMax
+	best, bestGap := EmptyCoverMax, 0.0
+	prev := EmptyCoverMax
 	for _, x := range v {
 		hi := x
-		if hi > emptyCoverHigh {
-			hi = emptyCoverHigh
+		if hi > EmptyCoverHigh {
+			hi = EmptyCoverHigh
 		}
 		if g := hi - prev; g > bestGap {
 			bestGap, best = g, (prev+hi)/2
 		}
-		if x >= emptyCoverHigh {
+		if x >= EmptyCoverHigh {
 			break
 		}
 		prev = x
 	}
 	// 帯の中に値が 1 つも無ければ、帯全体がそのまま空隙になる
-	if g := emptyCoverHigh - prev; g > bestGap {
-		bestGap, best = g, (prev+emptyCoverHigh)/2
+	if g := EmptyCoverHigh - prev; g > bestGap {
+		bestGap, best = g, (prev+EmptyCoverHigh)/2
 	}
 	if bestGap < emptyCoverGap {
-		return emptyCoverMax
+		return EmptyCoverMax
 	}
 	return best
 }
 
 // cellBoardColor はマス画像単体から盤の地色を推定する。
-// ExtractCell は cellPadding 分外側まで含むので、駒がマスを覆っていても
+// ExtractCell は CellPadding 分外側まで含むので、駒がマスを覆っていても
 // 地色の占める割合が中央値を取れる程度には残る。
 //
 // **空判定はこの局所地色を使う。盤にグラデーションのある画像では
@@ -364,7 +366,7 @@ func newCellMaskSign(cell image.Image, center, diffBase uint8, sign maskSign) *c
 		return nil
 	}
 	gray := imaging.ConvertGray(cell)
-	b := trimCellPadding(gray.Bounds())
+	b := TrimCellPadding(gray.Bounds())
 	w, h := b.Dx(), b.Dy()
 	if w < 8 || h < 8 {
 		return nil
@@ -518,11 +520,11 @@ func runEdges(row []bool) (left, right int) {
 	return left, right
 }
 
-// trimCellPadding は ExtractCell が付けた cellPadding 相当の縁を除いた
+// TrimCellPadding は ExtractCell が付けた CellPadding 相当の縁を除いた
 // 範囲（＝元のマスの範囲）を返す
-func trimCellPadding(outer image.Rectangle) image.Rectangle {
+func TrimCellPadding(outer image.Rectangle) image.Rectangle {
 	// padding込みサイズに対する縁の割合: pad / (cell + 2*pad)
-	trimFrac := cellPadding / (1 + 2*cellPadding)
+	trimFrac := region.CellPadding / (1 + 2*region.CellPadding)
 	trimX := int(float64(outer.Dx()) * trimFrac)
 	trimY := int(float64(outer.Dy()) * trimFrac)
 	return image.Rect(
