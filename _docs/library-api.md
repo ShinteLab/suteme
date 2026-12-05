@@ -11,10 +11,13 @@
   盤面検出・分類・推論（NN/k-NN）・学習データ型とJSON入出力・`LoadModel` を持つ
 - **`suteme/training`**: モデルを「作る」側。NN訓練・バランシング・`SaveModel`。
   依存方向は training → suteme の一方向のみ
-- **`suteme` の中は層に分けてある**（下回り → 盤の外枠 → 分類 / 検出 → 認識 → 公開 API。
-  AGENTS.md「ファイル構成」）。サブパッケージにはまだ分けていないが、下の層から上の層を
-  参照しないので、層の境目で切り出せる。ikkyoku が低い層の名前を直接使っているので、
-  切り出すときは公開のサブパッケージにして、ルートに型の別名を残すことになる
+- **`suteme` の中身は層ごとの `internal/` パッケージにある**（下回り `imaging` / `fileio` → 盤の外枠 `region` →
+  分類 `classify` / 検出 `detect` → 認識 `recognize`）。ルートは公開 API と、internal の公開名の窓口
+  `<pkg>_api.go`（型の別名と薄い関数）だけを持つ。**公開 API は切り出す前と同じ**で、ikkyoku は `suteme.X` を
+  使い続けられる（2026-12-06。下の層から上の層を参照しないことは `TestLayers` が調べる。AGENTS.md「ファイル構成」）
+- 公開のサブパッケージにはしていない。ikkyoku が低い層の名前（`ClassifyCellFor` / `StripInput` など）を直接
+  使っているので、公開すると使う側の import がばらける。internal なら、層をまたぐために公開名にした内部の
+  名前（`WithGrayPlane` など）も公開 API に漏れない
 
 ## 先後の割り当ては「手前が先手」で固定（規約）
 

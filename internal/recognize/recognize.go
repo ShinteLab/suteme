@@ -1,3 +1,4 @@
+// Package recognize は駒種の認識（推論器・k-NN・NN・入力ベクトル・学習データ）と、81マスを読んで盤面にする処理。
 package recognize
 
 import (

@@ -1,6 +1,7 @@
 package suteme
 
-// 認識器を**ファイル以外から**渡すための口。
+// 認識器を**ファイル以外から**渡すための口（`PredictorFrom` / `OrientMatcherFrom` は internal/recognize、
+// `StripJudgeFrom` は internal/detect にあり、窓口は recognize_api.go / detect_api.go）。
 //
 // **suteme はライブラリで、配布物はアプリのバイナリ。** 既定の探索
 // （`LoadPredictor` / `defaultStripJudge` / `defaultOrientMatcher`）は

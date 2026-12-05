@@ -1,3 +1,4 @@
+// Package imaging は画像処理の下回り（グレースケール・ぼかし・Sobel・回転・縮小・盤の範囲の輝度）。
 package imaging
 
 import (

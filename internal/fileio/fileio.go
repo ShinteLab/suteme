@@ -1,3 +1,4 @@
+// Package fileio は学習データ・帯データのファイル表現の下回り（float32 への丸め・先読みできる Reader）。
 package fileio
 
 import (

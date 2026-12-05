@@ -1,3 +1,4 @@
+// Package classify はマスを空/先手/後手に分ける分類器（画像処理だけで、学習データを使わない）。
 package classify
 
 import (
