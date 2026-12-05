@@ -6,11 +6,6 @@ import (
 	"math"
 )
 
-// Predictor は駒種推論器の共通インターフェース（gobrain NN / k-NN）
-type Predictor interface {
-	Predict(cell image.Image) (int, float64)
-}
-
 // KNN は近傍法による駒種認識器
 // 学習処理が不要で、サンプルを追加した瞬間に反映される。
 // ゲーム画面のように同じ駒がほぼ同一ピクセルで描画される画像では
@@ -63,17 +58,6 @@ func NewKNN(samples []TrainingSample) *KNN {
 // Len は保持しているサンプル数を返す
 func (kn *KNN) Len() int {
 	return len(kn.pieces) + len(kn.empties)
-}
-
-// OrientationMatcher は「このマス画像が、先手向きに正規化された学習データから
-// どれだけ離れているか」を返せる推論器。`boardorient.go` が向きの決定に使う。
-//
-// 学習データは後手の駒を Rotate180 して先手向きに揃えてあるので、
-// そのままと 180度回した版のどちらが近いかで向きが決まる。
-type OrientationMatcher interface {
-	// PieceDistance は駒サンプルへの最近傍距離を返す（小さいほど近い）。
-	// 比較にしか使わないので尺度は実装依存でよい。
-	PieceDistance(cell image.Image) float64
 }
 
 // PieceDistance は駒サンプル（空を除く）への最近傍の2乗距離を返す。

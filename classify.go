@@ -313,17 +313,6 @@ func adaptiveEmptyCover(cov []float64) float64 {
 	return best
 }
 
-// BoardColor は盤の地色（グレースケール明度）を推定する。
-// 盤面領域の全画素の中央値を採る。駒が置かれていても盤の地色が
-// 最も広い領域を占めるため、中央値は安定して地色を指す
-// （マスごとの中央値の中央値だと、駒を持つマスが半数を超える序盤で崩れる）。
-func BoardColor(img image.Image, br *BoardRegion) uint8 {
-	if img == nil || br == nil {
-		return 0
-	}
-	return medianBrightnessRect(img, br.Bounds.Intersect(img.Bounds()))
-}
-
 // cellBoardColor はマス画像単体から盤の地色を推定する。
 // ExtractCell は cellPadding 分外側まで含むので、駒がマスを覆っていても
 // 地色の占める割合が中央値を取れる程度には残る。
@@ -341,36 +330,6 @@ func cellBoardColor(cell image.Image) uint8 {
 		return 0
 	}
 	return medianBrightnessRect(cell, cell.Bounds())
-}
-
-func medianBrightnessRect(img image.Image, rect image.Rectangle) uint8 {
-	if rect.Empty() {
-		return 0
-	}
-	var hist [256]int
-	if sg, ok := img.(*image.Gray); ok && rect.In(sg.Rect) {
-		for y := rect.Min.Y; y < rect.Max.Y; y++ {
-			o := sg.PixOffset(rect.Min.X, y)
-			for _, v := range sg.Pix[o : o+rect.Dx()] {
-				hist[v]++
-			}
-		}
-	} else {
-		for y := rect.Min.Y; y < rect.Max.Y; y++ {
-			for x := rect.Min.X; x < rect.Max.X; x++ {
-				hist[grayValue(img.At(x, y))]++
-			}
-		}
-	}
-	half := rect.Dx() * rect.Dy() / 2
-	sum := 0
-	for v, n := range hist {
-		sum += n
-		if sum > half {
-			return uint8(v)
-		}
-	}
-	return 255
 }
 
 // cellMask はマス画像から「盤の地色と異なる画素」のマスクを作り、

@@ -91,31 +91,47 @@ $env:SUTEME_SLOW=1; go test -timeout 6h ./...   # 計測まで全部
 
 ## ファイル構成
 
+**ルートのパッケージは層に分けてある。下の層は上の層を参照しない**（同じ層の中は自由）。
+いずれサブパッケージに切り出すための線引きで、上向きの参照を足すとそこで切れなくなる。
+検出は分類にも認識にも依らない（盤の地色 `BoardColor` は盤の外枠の層に置いてある）。
+
+| 層 | ファイル | 役割 |
+|---|---------|------|
+| 公開 API | `suteme.go` | `Recognize` / `LoadSFEN` / `LoadSFENWith` / `LoadPredictor` / `SetPredictor`・`ViewDebug` |
+| | `option.go` | 認識オプション（`Option` / `WithChecks` / `WithErrorOn` / `WithHandTo` ほか）|
+| | `result.go` | 認識結果 `Result`（駒数・持ち駒・違反）と `BoardError` / `ErrInvalidBoard` |
+| | `debug.go` | 認識過程の観測情報 `Debug`（盤面矩形・その決め方・推論器・マスごとの結果）|
+| | `embed.go` | **ファイル以外から認識器を渡す**: `PredictorFrom` / `StripJudgeFrom` / `OrientMatcherFrom`（`go:embed` 用）|
+| | `komadai.go` | **駒台推定**: `ValidatePieces` / `CountFromSFEN`（盤面 + 駒台 = 全駒 検証）|
+| | `analyze.go` | `Analyze()` / `AnalyzeResult` / `DrawBoard()` |
+| | `board.go` / `piece.go` | `Board` / `BoardRow` / `BoardSquare`・`Piece` / `PieceType` データモデル・SFEN出力 |
+| | `version.go` | **版**: `Version()`（`_cmd/version` を埋め込む）|
+| 認識 | `predictor.go` | **推論器の約束**: `Predictor` / `OrientationMatcher` / `ConcurrentPredictor`・素性 `PredictorDebug` / `DebugPredictor` |
+| | `recognize.go` | **盤面の認識**: 81マスを読んで盤面文字列にする（`RecognizeBoard`）・マスごとの記録 `CellDebug`・81マスの並列化（`recognizeCells`）|
+| | `boardorient.go` | **空/先手/後手の判定**: `BoardOrient` / `ClassifyCellFor`（向きの回転照合）・分類器の「空」を照合で駒に戻す（`overturnEmpty`）|
+| | `knn.go` | **駒種認識(k-NN)**: 学習不要・最近傍 1 件で駒種を決める。現在の主認識器。1 位と 2 位の駒種の距離（`nearestTwo` / `dist2`）と確信度（`pieceConf`）|
+| | `model.go` | **駒種認識(NN推論)**: gobrain `Model` の読み込み（`LoadModel` / `ReadModel`）と推論（比較用。主認識器は k-NN）|
+| | `orient.go` | **向き照合データの探索**: `orient_data_v3.bin`・`SetOrientMatcher`（NN を配る構成の穴埋め）|
+| | `feature.go` | **入力ベクトル**: マスの中央の切り出し（`CellToInput` / `SampleInput`）・勾配方向の特徴（`gradientVector`。40px・8x8 セル・9 方向 = 576 次元）|
+| | `trainingdata.go` | **学習データ**: `TrainingData` / `TrainingSample`・ファイル形式（v4 バイナリ。`SaveTrainingData` / `LoadTrainingData` / `ReadTrainingData`）|
+| | `label.go` | **クラスとラベル**: 駒種 14 + 空のクラス番号・`LabelToClass` / `ClassToLabel`・`InputSize` / `NumClasses` |
+| 分類 | `classify.go` | **空/先手/後手の分類**: 画像処理のみ（学習不要）・`BoardEmptyCover`・マスの局所地色 `cellBoardColor` |
+| 検出 | `detect.go` | **盤面検出**: エッジ投影 → ピーク検出 → 等間隔の 10 本 → 外枠の微調整・1マス滑りの戻し（`DetectBoard`）|
+| | `segment.go` | **盤領域の絞り込み**: 横線の線分抽出 → x/y 範囲のクラスタ → `boardROIs` |
+| | `validate.go` | 盤面検出の妥当性チェック（背景色の均一性 × グリッド整合度）|
+| | `unslip.go` | **1マス滑りの補正(学習)**: 盤の縁の帯が盤か外かを k-NN で判定・`StripJudge`・帯データの入出力（`ReadStripData` ほか）|
+| | `snapgrid.go` | **切り出しを撮り方に依らせない**: 外枠を格子線へサブピクセルで合わせ直す（`SnapToGrid`）|
+| | `visible.go` | **見えないマス**: 手や頭が盤に被ったマスの判定（罫線の交点が見えているか）・`HiddenCells`・遮られたマス `occludedCells`（検出の 1 マス戻しに使う）|
+| 盤の外枠 | `region.go` | **盤の外枠とマス割り**: `BoardRegion` / `BoardRegionFromRect`・マスの切り出し `ExtractCell`（余白は盤の外枠で切る）・盤の地色 `BoardColor` |
+| 下回り | `imaging.go` | グレースケール変換・二値化・`BoxBlur`（分離＋窓和）・Sobel・`Rotate180`・面積平均の縮小（`resizeGray`）・輝度の中央値 |
+| | `grayplane.go` | **盤の範囲の輝度を先に作る**: `withGrayPlane`（切り出し・検証が同じ輝度を読む）・`parallelFor` |
+| | `fileio.go` | **ファイル表現の下回り**: float32 への丸め（`quantize`）・`asPeeker` |
+| | `draw.go` | Bresenham 線描画・PNG 保存 |
+
+認識は検出（`visible.go` の `hiddenCells`）を参照してよい（上向きではない）。
+
 | ファイル | 役割 |
 |---------|------|
-| `suteme.go` | 公開API: `Recognize` / `LoadSFEN` / `LoadSFENWith` / `LoadPredictor` / `SetPredictor`・`ViewDebug` |
-| `option.go` | 認識オプション（`Option` / `WithChecks` / `WithErrorOn` / `WithHandTo` ほか）|
-| `result.go` | 認識結果 `Result`（駒数・持ち駒・違反）と `BoardError` / `ErrInvalidBoard` |
-| `debug.go` | 認識過程の観測情報 `Debug`（盤面矩形・その決め方・推論器・マスごとの結果）|
-| `visible.go` | **見えないマス**: 手や頭が盤に被ったマスの判定（罫線の交点が見えているか）・`HiddenCells`・遮られたマス `occludedCells`（検出の 1 マス戻しに使う）|
-| `analyze.go` | `Analyze()` / `AnalyzeResult` / `DrawBoard()` |
-| `detect.go` | **盤面検出**: エッジ投影 → ピーク検出 → 等間隔の 10 本 → 外枠の微調整・1マス滑りの戻し（`DetectBoard`）|
-| `region.go` | **盤の外枠とマス割り**: `BoardRegion` / `BoardRegionFromRect`・マスの切り出し `ExtractCell`（余白は盤の外枠で切る）|
-| `snapgrid.go` | **切り出しを撮り方に依らせない**: 外枠を格子線へサブピクセルで合わせ直す（`SnapToGrid`）|
-| `grayplane.go` | **盤の範囲の輝度を先に作る**: `withGrayPlane`（切り出し・検証が同じ輝度を読む）・`parallelFor` |
-| `segment.go` | **盤領域の絞り込み**: 横線の線分抽出 → x/y 範囲のクラスタ → `boardROIs` |
-| `classify.go` | **空/先手/後手の分類**: 画像処理のみ（学習不要）・`BoardColor`・`BoardEmptyCover` |
-| `validate.go` | 盤面検出の妥当性チェック（背景色の均一性 × グリッド整合度）|
-| `embed.go` | **ファイル以外から認識器を渡す**: `PredictorFrom` / `StripJudgeFrom` / `OrientMatcherFrom`（`go:embed` 用）|
-| `orient.go` | **向き照合データの探索**: `orient_data_v3.bin`・`SetOrientMatcher`（NN を配る構成の穴埋め）|
-| `unslip.go` | **1マス滑りの補正(学習)**: 盤の縁の帯が盤か外かを k-NN で判定・`StripJudge`・帯データの入出力 |
-| `recognize.go` | **盤面の認識**: 81マスを読んで盤面文字列にする（`RecognizeBoard`）・81マスの並列化（`recognizeCells` / `ConcurrentPredictor`）|
-| `boardorient.go` | **空/先手/後手の判定**: `BoardOrient` / `ClassifyCellFor`（向きの回転照合）・分類器の「空」を照合で駒に戻す（`overturnEmpty`）|
-| `label.go` | **クラスとラベル**: 駒種 14 + 空のクラス番号・`LabelToClass` / `ClassToLabel`・`InputSize` / `NumClasses` |
-| `trainingdata.go` | **学習データ**: `TrainingData` / `TrainingSample`・ファイル形式（v4 バイナリ。`SaveTrainingData` / `LoadTrainingData`）|
-| `model.go` | **駒種認識(NN推論)**: gobrain `Model` の読み込みと推論（比較用。主認識器は k-NN）|
-| `feature.go` | **入力ベクトル**: マスの中央の切り出し（`CellToInput` / `SampleInput`）・勾配方向の特徴（`gradientVector`。40px・8x8 セル・9 方向 = 576 次元）|
-| `knn.go` | **駒種認識(k-NN)**: 学習不要・最近傍 1 件で駒種を決める。現在の主認識器。`Predictor` IF・1 位と 2 位の駒種の距離（`nearestTwo` / `dist2`）と確信度（`pieceConf`）|
 | `training/training.go` | **学習パッケージ**: `Train` / `BalanceData` / `ClassDistribution` / `SaveModel` |
 | `training/server.go` | **学習用Webサーバ**: `Serve(port)`・APIハンドラ・履歴管理・UI embed |
 | `training/version.go` | **画面に出す版**: `/api/version`（版 + ビルド情報のコミット）|
@@ -131,13 +147,7 @@ $env:SUTEME_SLOW=1; go test -timeout 6h ./...   # 計測まで全部
 | `training/orient.go` | **向き照合データの間引き**: `BuildOrientData`（配布用に学習データから抜く）|
 | `training/unslip.go` | **盤の縁の帯の教師データ**: 履歴の盤面座標から機械的に作る（新たなラベル付けは不要）|
 | `_cmd/suteme-training/` | 学習用Webサーバの起動コマンド（`training.ServeWith` を呼ぶ）・**ログの出力先**（標準エラー + `<データディレクトリ>/logs/` の日ごとのファイル。`logfile.go`）|
-| `version.go` | **版**: `Version()`（`_cmd/version` を埋め込む）|
 | `_cmd/version.go` / `_cmd/version` | **リリース**: 版の更新・コミット・タグ打ち（`go run _cmd/version.go`）/ 版そのもの |
-| `komadai.go` | **駒台推定**: `ValidatePieces` / `CountFromSFEN`（盤面 + 駒台 = 全駒 検証）|
-| `imaging.go` | グレースケール変換・二値化・`BoxBlur`（分離＋窓和）・Sobel・`Rotate180`・面積平均の縮小（`resizeGray`）|
-| `draw.go` | Bresenham 線描画・PNG 保存 |
-| `board.go` | `Board` / `BoardRow` / `BoardSquare` データモデル・SFEN出力 |
-| `piece.go` | `Piece` / `PieceType` データモデル |
 
 ---
 
@@ -151,7 +161,7 @@ $env:SUTEME_SLOW=1; go test -timeout 6h ./...   # 計測まで全部
 |---|---|---|
 | [`_docs/detect.md`](_docs/detect.md) | 盤面検出・切り出しを撮り方に依らせない（`SnapToGrid`）・盤領域の絞り込み・検証・1マス滑り・見えないマス | `detect.go` `region.go` `snapgrid.go` `segment.go` `validate.go` `unslip.go` `visible.go` `grayplane.go` |
 | [`_docs/classify.md`](_docs/classify.md) | 空/先手/後手の分類器（画像処理だけ）| `classify.go` |
-| [`_docs/recognize.md`](_docs/recognize.md) | シフト不変性・NN・k-NN・空の判定・認識の流れ・向きの回転照合 | `knn.go` `recognize.go` `boardorient.go` `label.go` `model.go` `feature.go` `training/training.go` |
+| [`_docs/recognize.md`](_docs/recognize.md) | シフト不変性・NN・k-NN・空の判定・認識の流れ・向きの回転照合 | `knn.go` `predictor.go` `recognize.go` `boardorient.go` `label.go` `model.go` `feature.go` `training/training.go` |
 | [`_docs/performance.md`](_docs/performance.md) | テストの時間・学習・認識・盤面検出の速さ | 速くする変更すべて |
 | [`_docs/distribution.md`](_docs/distribution.md) | 認識器を配る・書き出し・バイナリへの埋め込み・学習データのファイル形式 | `embed.go` `orient.go` `trainingdata.go` `training/compact.go` `training/orient.go` |
 | [`_docs/library-api.md`](_docs/library-api.md) | パッケージの分け方・先後の規約・公開 API・認識オプション・認識過程の観測 | `suteme.go` `option.go` `result.go` `debug.go` `komadai.go` |

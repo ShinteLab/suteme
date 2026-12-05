@@ -10,23 +10,6 @@ import (
 	"github.com/ShinteLab/core/sfen"
 )
 
-// ConcurrentPredictor は複数のゴルーチンから同時に `Predict` を呼べる推論器。
-//
-// **81マスを並列に読むかどうかはこれで決まる**（`recognizeCells`）。
-// 名乗らない推論器は逐次で呼ぶ —— gobrain の `FeedForward.Update` は
-// 内部の配列を書き換えるので、`*Model` は同時に呼べない。
-// **「たぶん安全だろう」で並列にしない**（壊れ方が認識結果の揺らぎとして出る
-// ので、原因に辿り着けない）。
-//
-// 実装しているのは `*KNN`（学習データを読むだけで何も書き換えない）。
-// 自前の推論器を `WithPredictor` / `SetPredictor` で渡す側は、
-// 同時に呼べるなら空のメソッドを足せば並列になる。
-type ConcurrentPredictor interface {
-	Predictor
-	// ConcurrentPredict は表明のためだけのメソッド（中身は空でよい）。
-	ConcurrentPredict()
-}
-
 // RecognizeBoard は盤面全体を認識してSFENを返す
 //
 // 空/駒は ClassifyCellWith が判定し、向きは Predictor との回転照合
@@ -178,4 +161,38 @@ func concurrentPredictor(m Predictor) bool {
 	}
 	_, ok := m.(ConcurrentPredictor)
 	return ok
+}
+
+// CellDebug はマス1つ分の認識過程。
+type CellDebug struct {
+	Row int `json:"row"` // 0 = 上段（後手側）
+	Col int `json:"col"` // 0 = 左（9筋）
+	// Rect は切り出しに使った矩形（ExtractCell の 15% 拡張は含まない）。
+	Rect image.Rectangle `json:"rect"`
+	// Category は最終的に採用した 空/先手/後手（0=空 / 1=先手 / 2=後手）。
+	Category CellCategory `json:"category"`
+	// OrientBy は向きの決め方。回転照合で決めたなら "match"、
+	// 照合できず分類器の幅プロファイルに落ちたときは ""。
+	// 推論器が `OrientationMatcher` を実装していれば通常は "match" になる。
+	OrientBy string `json:"orient_by,omitempty"`
+	// PieceBy は駒があると決めた材料。分類器（被覆率）が空と言ったのを
+	// 駒サンプルとの照合で駒に戻したなら "match"（`overturnEmpty`）、
+	// 分類器が駒と言ったなら ""。
+	PieceBy string `json:"piece_by,omitempty"`
+	// Class は Predictor が返した駒種クラス（推論しなかったら -1、
+	// ClassEmpty なら分類を覆して空にしたということ）。
+	Class int `json:"class"`
+	// Confidence は Predictor が返した確信度。
+	Confidence float64 `json:"confidence"`
+	// Piece は最終的に採用した SFEN 表記（空マスなら ""）。
+	Piece string `json:"piece"`
+	// Hidden は「このマスは見えない」（手や頭などが盤に被っている）という印。
+	// **Piece / Category はそのまま読んだ結果で、空きにはしていない**
+	// （空きは「駒が無い」という読みなので、手の根拠になってしまう）。
+	// 呼び出し側は Hidden のマスを盤面の根拠に使わないこと（判定は visible.go）。
+	Hidden bool `json:"hidden,omitempty"`
+	// Cover は分類器の一次マスクの被覆率（地色と異なる画素の割合）。
+	// `Debug.EmptyCover` 未満なら分類器は空と判定している。**-1 は測れなかった**
+	// （マスのほぼ全体が盤の地色と違う。直前の手の色付けなど）。
+	Cover float64 `json:"cover"`
 }

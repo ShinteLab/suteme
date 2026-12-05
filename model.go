@@ -1,7 +1,9 @@
 package suteme
 
 import (
+	"encoding/json"
 	"image"
+	"io"
 	"os"
 
 	"github.com/goml/gobrain"
@@ -43,4 +45,13 @@ func (m *Model) Predict(cell image.Image) (int, float64) {
 		}
 	}
 	return bestClass, bestConf
+}
+
+// ReadModel は gobrain の NN モデル（JSON）を io.Reader から読む。
+func ReadModel(r io.Reader) (*Model, error) {
+	var nn gobrain.FeedForward
+	if err := json.NewDecoder(r).Decode(&nn); err != nil {
+		return nil, err
+	}
+	return &Model{NN: &nn}, nil
 }

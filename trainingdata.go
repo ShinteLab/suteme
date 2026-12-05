@@ -169,3 +169,17 @@ func readTrainingDataJSON(r io.Reader) (*TrainingData, error) {
 	}
 	return &data, nil
 }
+
+// ReadTrainingData は学習データを io.Reader から読む。
+// バイナリ（現行）と旧 JSON のどちらでも読める（`LoadTrainingData` と同じ）。
+func ReadTrainingData(r io.Reader) (*TrainingData, error) {
+	br := asPeeker(r)
+	head, err := br.Peek(1)
+	if err != nil {
+		return nil, err
+	}
+	if head[0] == '{' {
+		return readTrainingDataJSON(br)
+	}
+	return readTrainingData(br)
+}
