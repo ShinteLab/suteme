@@ -20,6 +20,18 @@ import (
 
 // Train は学習データから gobrain FeedForward モデルを訓練する
 func Train(data *suteme.TrainingData) *suteme.Model {
+	return TrainWithProgress(data, nil)
+}
+
+// nnEpochs は NN の学習のエポック数
+const nnEpochs = 300
+
+// TrainWithProgress は Train と同じ学習を、エポックが終わるたびに epoch(1..nnEpochs) を呼びながら行う。
+// NN の学習は数十分かかるので、画面に何エポック目かを出すため。
+// **gobrain の Train を 1 エポックずつ呼ぶのは 300 エポックを一度に呼ぶのと同じ**
+// （中身はエポックの数だけ全パターンを順に流す for ループで、呼び出しをまたぐ状態は
+// 重みとモメンタムだけ＝どちらも FeedForward に残る）
+func TrainWithProgress(data *suteme.TrainingData, epoch func(int)) *suteme.Model {
 	if len(data.Samples) == 0 {
 		return nil
 	}
@@ -41,7 +53,12 @@ func Train(data *suteme.TrainingData) *suteme.Model {
 		patterns[i] = [][]float64{s.Input, output}
 	}
 
-	ff.Train(patterns, 300, 0.2, 0.5, false)
+	for i := range nnEpochs {
+		ff.Train(patterns, 1, 0.2, 0.5, false)
+		if epoch != nil {
+			epoch(i + 1)
+		}
+	}
 
 	return &suteme.Model{NN: ff}
 }

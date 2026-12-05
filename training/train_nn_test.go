@@ -31,7 +31,7 @@ func TestTrainAndSaveSkipsNNByDefault(t *testing.T) {
 	knn, model, nnStale = nil, nil, false
 	modelLock.Unlock()
 
-	res, err := trainAndSave(testSamples(4), false)
+	res, err := trainAndSave(testSamples(4), false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestTrainAndSaveTrainsNNWhenRequested(t *testing.T) {
 	knn, model, nnStale = nil, nil, true
 	modelLock.Unlock()
 
-	res, err := trainAndSave(testSamples(4), true)
+	res, err := trainAndSave(testSamples(4), true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1834,16 +1834,20 @@ async function trainFromHistory() {
   btn.disabled = true;
   btn.textContent = ids.length + ' 件を学習中...';
   box.style.display = 'block';
-  box.innerHTML = nn
-    ? '<span style="color:#888">学習中です。NN の学習は累積サンプル数に比例するので数十分かかります…</span>'
-    : '<span style="color:#888">学習中です。数秒かかります…</span>';
+  box.innerHTML = '<span style="color:#888">学習を始めています…</span>';
+
+  // 進み具合は印（job）で読みに行く。学習は返事が来るまで何も返さないので、
+  // 何件終わったか・あと何秒かを別の口から 1 秒ごとに取る
+  const job = Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+  const stopProgress = watchTrainProgress(job, ids.length, btn, box);
 
   try {
     const res = await fetch('api/trainhistory', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids, nn }),
+      body: JSON.stringify({ ids, nn, job }),
     });
+    stopProgress();
     if (!res.ok) {
       box.innerHTML = '<span style="color:#ff8080">学習に失敗しました: ' + (await res.text()) + '</span>';
       return;
@@ -1882,8 +1886,59 @@ async function trainFromHistory() {
   } catch (e) {
     box.innerHTML = '<span style="color:#ff8080">エラー: ' + e.message + '</span>';
   } finally {
+    stopProgress();
     updateTrainHistoryButton();
   }
+}
+
+// 学習の進み具合を 1 秒ごとに読んで出す。止める関数を返す。
+// 404 は「まだ始まっていない／もう終わった」なので何もしない
+function watchTrainProgress(job, count, btn, box) {
+  let stopped = false, inFlight = false;
+  const timer = setInterval(async () => {
+    if (stopped || inFlight) return;
+    inFlight = true;
+    try {
+      const res = await fetch('api/trainprogress?job=' + job, { cache: 'no-store' });
+      if (!res.ok || stopped) return;
+      const p = await res.json();
+      const text = trainProgressText(p);
+      box.innerHTML = '<span style="color:#888">' + escapeHTML(text) +
+        '（経過 ' + formatSeconds(p.elapsed) + '）</span>';
+      btn.textContent = p.phase === 'extract'
+        ? count + ' 件を学習中 ' + p.done + '/' + p.total
+        : count + ' 件を学習中...';
+    } catch (_) {
+      // 読めなかった回は飛ばす（学習そのものの成否は本体のリクエストで分かる）
+    } finally { inFlight = false; }
+  }, 1000);
+  return () => { stopped = true; clearInterval(timer); };
+}
+
+function trainProgressText(p) {
+  // 件数が数えられる工程は、ここまでの速さから残りを見積もる
+  const remain = () => {
+    if (!p.total || !p.done || p.done >= p.total) return '';
+    const sec = p.phase_elapsed / p.done * (p.total - p.done);
+    return '・残り約 ' + formatSeconds(sec);
+  };
+  switch (p.phase) {
+    case 'extract': return '局面を切り出しています ' + p.done + '/' + p.total + remain();
+    case 'wait': return '別の学習が終わるのを待っています';
+    case 'merge': return '学習データを保存して k-NN を組み直しています';
+    case 'strip': return '盤の縁の帯（1マスずれの判定用）を作り直しています';
+    case 'orient': return '向き照合データ（配布用）を作り直しています';
+    case 'nn': return 'NN（比較用）を学習しています ' + p.done + '/' + p.total + ' エポック' + remain();
+    default: return '学習中です';
+  }
+}
+
+function formatSeconds(sec) {
+  sec = Math.max(0, Math.round(sec));
+  if (sec < 60) return sec + ' 秒';
+  const m = Math.floor(sec / 60), s = sec % 60;
+  if (m < 60) return m + ' 分' + (s ? ' ' + s + ' 秒' : '');
+  return Math.floor(m / 60) + ' 時間 ' + (m % 60) + ' 分';
 }
 
 // 配布用に学習データを間引いて dist/ に書き出す。

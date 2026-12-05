@@ -41,7 +41,7 @@ func TestTrainAndSaveConcurrentKeepsAllSamples(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			_, errs[i] = trainAndSave(seededSamples(each, int64(i+1)), false)
+			_, errs[i] = trainAndSave(seededSamples(each, int64(i+1)), false, nil)
 		}(i)
 	}
 	wg.Wait()
@@ -81,7 +81,7 @@ func TestTrainAndSaveSkipsNNWhileAnotherRuns(t *testing.T) {
 	modelLock.Unlock()
 
 	nnMu.Lock() // 別の NN の学習が回っている
-	res, err := trainAndSave(seededSamples(4, 1), true)
+	res, err := trainAndSave(seededSamples(4, 1), true, nil)
 	nnMu.Unlock()
 	if err != nil {
 		t.Fatal(err)

@@ -1,6 +1,7 @@
 package training
 
 import (
+	"runtime"
 	"crypto/rand"
 	"embed"
 	"encoding/hex"
@@ -284,6 +285,7 @@ func ServeWith(o ServeOptions) error {
 	mux.HandleFunc("/api/savesession", handleSaveSession)
 	mux.HandleFunc("/api/setboard", handleSetBoard)
 	mux.HandleFunc("/api/trainhistory", handleTrainHistory)
+	mux.HandleFunc("/api/trainprogress", handleTrainProgress)
 	mux.HandleFunc("/api/export", handleExport)
 	mux.HandleFunc("/api/recognize", handleRecognize)
 	mux.HandleFunc("/api/handcheck", handleHandCheck)
@@ -1065,6 +1067,8 @@ func handleTrainHistory(w http.ResponseWriter, r *http.Request) {
 		// 主認識器の k-NN は生データから即再構築されるので、通常は要らない。
 		// 詳細は trainAndSave のコメント
 		NN bool `json:"nn"`
+		// Job は画面が付ける印。学習の間 `/api/trainprogress?job=…` で進み具合を読む
+		Job string `json:"job"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -1083,41 +1087,14 @@ func handleTrainHistory(w http.ResponseWriter, r *http.Request) {
 		byID[e.ID] = e
 	}
 
-	// 局面ごとの結果（どれが何枚取れたか・失敗したか）を返す
-	type entryResult struct {
-		ID     string `json:"id"`
-		Pieces int    `json:"pieces"`
-		Empty  int    `json:"empty"`
-		Error  string `json:"error,omitempty"`
-	}
-	results := make([]entryResult, 0, len(req.IDs))
+	job, endJob := startTrainJob(req.Job)
+	defer endJob()
 
-	var fresh []suteme.TrainingSample
-	for _, id := range req.IDs {
-		e, ok := byID[id]
-		if !ok {
-			results = append(results, entryResult{ID: id, Error: "履歴にありません"})
-			continue
-		}
-		// **画像と SFEN の対応は機械には検証できない。** API 経由で入った
-		// 局面は、解析タブで人が一度見て保存し直すまで学習に使わない
-		if !e.IsVerified() {
-			results = append(results, entryResult{ID: id, Error: "未確認です（解析タブで内容を確認してください）"})
-			continue
-		}
-		samples, err := samplesFromHistory(e)
-		if err != nil {
-			results = append(results, entryResult{ID: id, Error: err.Error()})
-			continue
-		}
-		fresh = append(fresh, samples...)
-		empty := countEmpty(samples)
-		results = append(results, entryResult{ID: id, Pieces: len(samples) - empty, Empty: empty})
-	}
+	results, fresh := samplesFromEntries(req.IDs, byID, job)
 
 	logger().Info("Training from history entries",
 		"entries", len(req.IDs), "pieces", len(fresh)-countEmpty(fresh), "empty", countEmpty(fresh))
-	res, err := trainAndSave(fresh, req.NN)
+	res, err := trainAndSave(fresh, req.NN, job)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -1191,6 +1168,57 @@ func countEmpty(samples []suteme.TrainingSample) int {
 // 縦横の全組み合わせ（9通り）ではなく上下左右+原点の5通りにしてある。
 // k-NN の推論コストはサンプル数に比例するため。
 var shiftAugment = [][2]int{{0, 0}, {-2, -2}, {2, -2}, {-2, 2}, {2, 2}}
+
+// entryResult は学習した局面ごとの結果（どれが何枚取れたか・失敗したか）
+type entryResult struct {
+	ID     string `json:"id"`
+	Pieces int    `json:"pieces"`
+	Empty  int    `json:"empty"`
+	Error  string `json:"error,omitempty"`
+}
+
+// samplesFromEntries は選んだ局面から学習サンプルを作る。
+//
+// **局面ごとに並列に作る。** 1 局面ずつだと全件学習（約 250 局面）で 1 分ほど
+// 待たせていた。局面どうしは互いに独立（画像を読んで切り出すだけ）。
+// **結果は ids の順に並べ直してから返す**ので、学習データの中身も並びも
+// 1 局面ずつ作った場合と同じ（`MergeSamples` は後勝ちなので、並びが変わると
+// 同じ入力に違うラベルが付いたときの勝ち負けが変わる）。
+// 終わった局面の数は job に数える（並列なので、どの局面が終わったかの順は決まらない）
+func samplesFromEntries(ids []string, byID map[string]HistoryEntry, job *trainJob) ([]entryResult, []suteme.TrainingSample) {
+	results := make([]entryResult, len(ids))
+	per := make([][]suteme.TrainingSample, len(ids))
+	job.setPhase(phaseExtract, len(ids))
+	parallelIndex(len(ids), min(runtime.GOMAXPROCS(0), max(len(ids), 1)), func(i int) {
+		defer job.step()
+		id := ids[i]
+		results[i].ID = id
+		e, ok := byID[id]
+		if !ok {
+			results[i].Error = "履歴にありません"
+			return
+		}
+		// **画像と SFEN の対応は機械には検証できない。** API 経由で入った
+		// 局面は、解析タブで人が一度見て保存し直すまで学習に使わない
+		if !e.IsVerified() {
+			results[i].Error = "未確認です（解析タブで内容を確認してください）"
+			return
+		}
+		samples, err := samplesFromHistory(e)
+		if err != nil {
+			results[i].Error = err.Error()
+			return
+		}
+		per[i] = samples
+		empty := countEmpty(samples)
+		results[i].Pieces, results[i].Empty = len(samples)-empty, empty
+	})
+	var fresh []suteme.TrainingSample
+	for _, s := range per {
+		fresh = append(fresh, s...)
+	}
+	return results, fresh
+}
 
 // samplesFromHistory は保存済み局面（画像 + 盤面座標 + 正解SFEN）から
 // 学習サンプルを作る。空マスも ClassEmpty として含める
@@ -1333,8 +1361,8 @@ func samplesFromRegion(img image.Image, br *suteme.BoardRegion, board string) ([
 // 先に保存したほうのサンプルを上書きして消していた。
 // NN の学習は数分〜数十分かかるので `trainMu` の外で回し、**同時に回すのは 1 本だけ**（`nnMu`）。
 // 回っている間に NN を頼まれたら、学習データの更新だけをして NN は飛ばす（`nn_busy`）
-func trainAndSave(fresh []suteme.TrainingSample, trainNN bool) (map[string]interface{}, error) {
-	data, gen, res, err := mergeTrainingData(fresh)
+func trainAndSave(fresh []suteme.TrainingSample, trainNN bool, job *trainJob) (map[string]interface{}, error) {
+	data, gen, res, err := mergeTrainingData(fresh, job)
 	if err != nil {
 		return nil, err
 	}
@@ -1371,7 +1399,8 @@ func trainAndSave(fresh []suteme.TrainingSample, trainNN bool) (map[string]inter
 	res["distribution"] = ClassDistribution(balanced)
 	logger().Info("Training", "raw", len(data.Samples), "balanced", len(balanced))
 
-	m := Train(&suteme.TrainingData{Samples: balanced})
+	job.setPhase(phaseNN, nnEpochs)
+	m := TrainWithProgress(&suteme.TrainingData{Samples: balanced}, func(int) { job.step() })
 	SaveModel(modelFile, m)
 
 	modelLock.Lock()
@@ -1390,9 +1419,11 @@ func trainAndSave(fresh []suteme.TrainingSample, trainNN bool) (map[string]inter
 // mergeTrainingData は既存の学習データに fresh をマージして保存し、k-NN・帯・向き照合を作り直す。
 // **`trainMu` を持ったまま全部を通す**（trainAndSave）。戻り値は保存した学習データ・
 // その世代（`dataGen`）・画面に返す結果
-func mergeTrainingData(fresh []suteme.TrainingSample) (*suteme.TrainingData, uint64, map[string]interface{}, error) {
+func mergeTrainingData(fresh []suteme.TrainingSample, job *trainJob) (*suteme.TrainingData, uint64, map[string]interface{}, error) {
+	job.setPhase(phaseWait, 0) // 別の人の学習が書いている間は待つ
 	trainMu.Lock()
 	defer trainMu.Unlock()
+	job.setPhase(phaseMerge, 0)
 
 	// 既存の学習データを読み込む（v4 が無ければ旧版から引き継ぐ）
 	var existing []suteme.TrainingSample
@@ -1442,6 +1473,7 @@ func mergeTrainingData(fresh []suteme.TrainingSample) (*suteme.TrainingData, uin
 	// 盤の縁の帯（1マス滑りの判定器）も作り直す。
 	// **選んだ局面ではなく確認済みの全局面から毎回ゼロで作る**
 	// （1 局面あたり 8 本しか無いので数秒。累積すると消した局面の帯が残る）。
+	job.setPhase(phaseStrip, 0)
 	stripCount, err := rebuildStripData()
 	if err != nil {
 		// **ここで失敗しても学習は成功扱いにする。** 帯データは history から
@@ -1455,6 +1487,7 @@ func mergeTrainingData(fresh []suteme.TrainingSample) (*suteme.TrainingData, uin
 	// 向きの回転照合だけを担う間引きデータも作り直す（配布用）。
 	// **学習データの部分集合を抜くだけなので数十 ms。**
 	// ここが古いと、NN を配った先だけ向きが古い盤で照合されることになる
+	job.setPhase(phaseOrient, 0)
 	orientCount, err := rebuildOrientData(data.Samples)
 	if err != nil {
 		// 帯と同じく、失敗しても学習は成功扱い（いつでも作り直せる）
