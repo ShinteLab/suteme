@@ -2,6 +2,7 @@ package suteme
 
 import (
 	"encoding/json"
+	"github.com/ShinteLab/suteme/internal/imaging"
 	"image"
 	_ "image/png"
 	"math"
@@ -103,8 +104,8 @@ func emptiedDistances(kn *recognize.KNN, img image.Image, r *Result, row, col in
 		return ""
 	}
 	up := kn.PieceDistance(cell) / recognize.EmptyDistNorm
-	down := kn.PieceDistance(Rotate180(cell)) / recognize.EmptyDistNorm
-	full := [2][]float64{recognize.CellToInputFull(cell), recognize.CellToInputFull(Rotate180(cell))}
+	down := kn.PieceDistance(imaging.Rotate180(cell)) / recognize.EmptyDistNorm
+	full := [2][]float64{recognize.CellToInputFull(cell), recognize.CellToInputFull(imaging.Rotate180(cell))}
 	best := recognize.NearestEmpty(kn, full)
 	return "piece(up/down)=" + ftoa(up) + "/" + ftoa(down) + " empty=" + ftoa(best/recognize.EmptyDistNorm)
 }

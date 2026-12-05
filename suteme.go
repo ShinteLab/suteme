@@ -142,6 +142,35 @@ func Recognize(img image.Image, opts ...Option) (*Result, error) {
 	return r, nil
 }
 
+// ReadCells は盤 br の**指定したマスだけ**を読み、マスごとの結果を idx と同じ順で返す
+// （idx は 行*9+列。0 = 上段の左＝9一。範囲外の番号は Row/Col が -1 の空の結果になる）。
+//
+// 中継を追いかける側が、変わったマスだけを読み直すための速い経路。**マスの読み方は
+// Recognize と同じ**なので、同じ盤・同じマスなら `Result.Debug.Cells` と同じ結果になる
+// （空/先手/後手・駒種・確信度・見えない印）。盤ごとの空判定の境目と見えないマスの判定は
+// 盤全体から決まるので、読むマスが少なくてもその分の計算はかかる。
+//
+// br はそのまま使う（検出も `SnapToGrid` も通さない）。マス割り（`BoardRegion.Cells`）は
+// 9 等分でなくてよい。前に読んだ `Debug.Cells` の Rect を並べて渡せば同じ切り出しになる。
+// オプションのうち効くのは `WithPredictor` だけ（無ければ Recognize と同じ既定の推論器）。
+func ReadCells(img image.Image, br *BoardRegion, idx []int, opts ...Option) ([]CellDebug, error) {
+	if img == nil {
+		return nil, errors.New("画像がありません")
+	}
+	if br == nil {
+		return nil, errors.New("盤面の領域がありません")
+	}
+	cfg := defaultConfig().apply(opts)
+	p := cfg.predictor
+	if p == nil {
+		var err error
+		if p, err = defaultPredictor(); err != nil {
+			return nil, err
+		}
+	}
+	return recognize.ReadCellsDetail(img, br, p, idx), nil
+}
+
 // detectBoardRegion は認識に使う盤面領域・信頼度・領域の決め方を返す。
 // グリッド検出（DetectBoard）を第一候補とし、信頼度が足りない場合のみ
 // 「画像全体が盤面」の候補を試す。ikkyoku のガイド枠のように盤だけを
