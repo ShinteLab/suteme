@@ -348,13 +348,7 @@ func defaultStripJudge() *StripJudge {
 			dirs = append(dirs, filepath.Dir(exe))
 		}
 		for _, d := range dirs {
-			p := filepath.Join(d, DefaultStripFile)
-			s, err := LoadStripData(p)
-			if err != nil {
-				continue
-			}
-			if j := NewStripJudge(s); j != nil {
-				j.path = p
+			if j, err := LoadStripJudge(filepath.Join(d, DefaultStripFile)); err == nil {
 				stripJudgeMu.Lock()
 				stripJudgeVal = j
 				stripJudgeMu.Unlock()
@@ -482,6 +476,21 @@ func readStripData(r io.Reader) ([]StripSample, error) {
 // ReadStripData は帯データ（1マス滑りの判定器）を io.Reader から読む。
 func ReadStripData(r io.Reader) ([]StripSample, error) {
 	return readStripData(fileio.AsPeeker(r))
+}
+
+// LoadStripJudge は帯の判定器をファイルから作る（`SetStripJudge` に渡す）。
+// 読めない・壊れている・空ならエラー（`Path` は path を返す）。
+func LoadStripJudge(path string) (*StripJudge, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	j, err := StripJudgeFrom(f, path)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return j, nil
 }
 
 // StripJudgeFrom は帯の判定器を io.Reader から作る（`SetStripJudge` に渡す）。

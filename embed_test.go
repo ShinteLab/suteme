@@ -2,6 +2,7 @@ package suteme
 
 import (
 	"bytes"
+	"github.com/ShinteLab/suteme/internal/detect"
 	"github.com/ShinteLab/suteme/internal/recognize"
 	"image"
 	"os"
@@ -11,14 +12,14 @@ import (
 )
 
 // makeSamples はテスト用の学習サンプルを作る
-func makeSamples(n int) []TrainingSample {
-	out := make([]TrainingSample, 0, n)
+func makeSamples(n int) []recognize.TrainingSample {
+	out := make([]recognize.TrainingSample, 0, n)
 	for i := 0; i < n; i++ {
 		in := make([]float64, recognize.InputSize)
 		for j := range in {
 			in[j] = float64((i*7+j)%251) / 251
 		}
-		out = append(out, TrainingSample{Input: in, Label: i % 3})
+		out = append(out, recognize.TrainingSample{Input: in, Label: i % 3})
 	}
 	return out
 }
@@ -44,7 +45,7 @@ func bytesOf(t *testing.T, write func(path string) error) []byte {
 func TestPredictorFromBytes(t *testing.T) {
 	samples := makeSamples(30)
 	raw := bytesOf(t, func(p string) error {
-		return SaveTrainingData(p, &TrainingData{Samples: samples})
+		return recognize.SaveTrainingData(p, &recognize.TrainingData{Samples: samples})
 	})
 
 	p, err := PredictorFrom(bytes.NewReader(raw), "embed:test")
@@ -92,12 +93,12 @@ func TestStripJudgeFromBytes(t *testing.T) {
 	for i := range strip.Pix {
 		strip.Pix[i] = uint8(i % 251)
 	}
-	in := StripInput(strip, strip.Bounds(), false)
+	in := detect.StripInput(strip, strip.Bounds(), false)
 	if in == nil {
 		t.Fatal("帯の入力が作れない")
 	}
 	raw := bytesOf(t, func(p string) error {
-		return SaveStripData(p, []StripSample{{Input: in, Board: true}, {Input: in, Board: false}})
+		return detect.SaveStripData(p, []detect.StripSample{{Input: in, Board: true}, {Input: in, Board: false}})
 	})
 
 	j, err := StripJudgeFrom(bytes.NewReader(raw), "embed:strip")
@@ -115,7 +116,7 @@ func TestStripJudgeFromBytes(t *testing.T) {
 // TestOrientMatcherFromBytes は向き照合器も埋め込みから渡せることを確かめる
 func TestOrientMatcherFromBytes(t *testing.T) {
 	raw := bytesOf(t, func(p string) error {
-		return SaveTrainingData(p, &TrainingData{Samples: makeSamples(10)})
+		return recognize.SaveTrainingData(p, &recognize.TrainingData{Samples: makeSamples(10)})
 	})
 	om, err := OrientMatcherFrom(bytes.NewReader(raw), "embed:orient")
 	if err != nil {
@@ -135,8 +136,8 @@ func TestReadRejectsGarbage(t *testing.T) {
 		name string
 		fn   func() error
 	}{
-		{"学習データ", func() error { _, err := ReadTrainingData(bytes.NewReader([]byte("garbage!!"))); return err }},
-		{"帯データ", func() error { _, err := ReadStripData(bytes.NewReader([]byte("garbage!!"))); return err }},
+		{"学習データ", func() error { _, err := recognize.ReadTrainingData(bytes.NewReader([]byte("garbage!!"))); return err }},
+		{"帯データ", func() error { _, err := detect.ReadStripData(bytes.NewReader([]byte("garbage!!"))); return err }},
 		{"推論器", func() error { _, err := PredictorFrom(bytes.NewReader([]byte("garbage!!")), ""); return err }},
 		{"空の入力", func() error { _, err := PredictorFrom(bytes.NewReader(nil), ""); return err }},
 	} {
@@ -146,9 +147,9 @@ func TestReadRejectsGarbage(t *testing.T) {
 	}
 	// 帯データを推論器として渡した場合（取り違え）も落とす
 	strip := image.NewGray(image.Rect(0, 0, 90, 10))
-	in := StripInput(strip, strip.Bounds(), false)
+	in := detect.StripInput(strip, strip.Bounds(), false)
 	raw := bytesOf(t, func(p string) error {
-		return SaveStripData(p, []StripSample{{Input: in, Board: true}})
+		return detect.SaveStripData(p, []detect.StripSample{{Input: in, Board: true}})
 	})
 	if _, err := PredictorFrom(bytes.NewReader(raw), ""); err == nil {
 		t.Error("帯データを推論器として受け入れた")
@@ -162,7 +163,7 @@ func TestReadRejectsGarbage(t *testing.T) {
 func TestLoadPredictorMatchesEmbedded(t *testing.T) {
 	dir := t.TempDir()
 	samples := makeSamples(20)
-	if err := SaveTrainingData(filepath.Join(dir, DefaultDataFile), &TrainingData{Samples: samples}); err != nil {
+	if err := recognize.SaveTrainingData(filepath.Join(dir, DefaultDataFile), &recognize.TrainingData{Samples: samples}); err != nil {
 		t.Fatal(err)
 	}
 	fromFile, err := LoadPredictor(dir)
