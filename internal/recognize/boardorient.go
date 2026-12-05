@@ -1,4 +1,4 @@
-package suteme
+package recognize
 
 import (
 	"image"
@@ -170,7 +170,7 @@ const (
 	// （`CoverUnmeasured`）も回す。
 	overturnCoverFrac = 0.7
 	// overturnPieceMax は空を駒に戻す駒サンプルへの最近傍距離の上限
-	// （`emptyDistNorm` で正規化）。駒サンプルからも遠いマスは、分類器の「空」を残す。
+	// （`EmptyDistNorm` で正規化）。駒サンプルからも遠いマスは、分類器の「空」を残す。
 	overturnPieceMax = 0.20
 )
 
@@ -221,7 +221,7 @@ func overturnEmpty(cell image.Image, res cellClass, emptyMax float64, m Predicto
 	}
 	rot := imaging.Rotate180(cell)
 	down, top := kn.matchPiece(cell, rot, false)
-	if top.d1/emptyDistNorm > overturnPieceMax {
+	if top.d1/EmptyDistNorm > overturnPieceMax {
 		return res
 	}
 	if _, empty := kn.matchesEmpty(cell, rot, top.d1); empty {

@@ -1,4 +1,4 @@
-package suteme
+package recognize
 
 import (
 	"image"
@@ -35,7 +35,7 @@ func strokeImage(size, pos int, horizontal bool) *image.Gray {
 	return img
 }
 
-// 入力ベクトルの長さと 2 乗和の約束（距離の尺度 `emptyDistNorm` の前提）。
+// 入力ベクトルの長さと 2 乗和の約束（距離の尺度 `EmptyDistNorm` の前提）。
 func TestGradientVectorNorm(t *testing.T) {
 	v := gradientVector(strokeImage(60, 28, true))
 	if len(v) != inputSize {

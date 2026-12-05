@@ -1,7 +1,10 @@
-package suteme
+package recognize
 
 import (
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/imaging"
+	"github.com/ShinteLab/suteme/internal/region"
 
 	"github.com/ShinteLab/suteme/internal/testutil"
 
@@ -14,7 +17,7 @@ import (
 // 「分類器は空と言う」状態を作る。
 func TestOverturnEmpty(t *testing.T) {
 	img := testutil.MakeBoardImage([]testutil.Piece{{Row: 2, Col: 3, Gote: true}})
-	br := BoardRegionFromRect(0, 0, testutil.Cell*9, testutil.Cell*9)
+	br := region.BoardRegionFromRect(0, 0, testutil.Cell*9, testutil.Cell*9)
 	cell := br.ExtractCell(img, 2, 3)
 	_, _, cover := classify.ClassifyCellCover(cell, testutil.BoardV, classify.EmptyCoverMax)
 	if cover <= 0 {
@@ -22,7 +25,7 @@ func TestOverturnEmpty(t *testing.T) {
 	}
 
 	// 学習データは後手の駒を 180 度回して先手向きに揃えてある
-	match := NewKNN([]TrainingSample{{Input: CellToInput(Rotate180(cell)), Label: LabelToClass("P")}})
+	match := NewKNN([]TrainingSample{{Input: CellToInput(imaging.Rotate180(cell)), Label: LabelToClass("P")}})
 	far := make([]float64, inputSize)
 	for i := range far {
 		far[i] = float64(i%7) - 3
@@ -33,18 +36,18 @@ func TestOverturnEmpty(t *testing.T) {
 		name       string
 		emptyMax   float64
 		m          Predictor
-		want       CellCategory
+		want       classify.CellCategory
 		overturned bool
 	}{
 		// 被覆率が境目のすぐ下（半分以上）で、駒サンプルと一致する → 駒に戻す。向きは回転照合
-		{"境目のすぐ下・一致", cover * 1.2, match, CellPieceDown, true},
+		{"境目のすぐ下・一致", cover * 1.2, match, classify.CellPieceDown, true},
 		// 境目の半分に届かない（真っさらな空マスに近い）→ 照合しない
-		{"境目の半分未満", cover * 2.5, match, CellEmpty, false},
+		{"境目の半分未満", cover * 2.5, match, classify.CellEmpty, false},
 		// 駒サンプルが遠い → 空のまま
-		{"駒サンプルが遠い", cover * 1.2, farKNN, CellEmpty, false},
+		{"駒サンプルが遠い", cover * 1.2, farKNN, classify.CellEmpty, false},
 		// k-NN でない推論器（距離の尺度が無い）→ 今までどおり覆さない
-		{"k-NN でない", cover * 1.2, &stubPredictor{class: 0}, CellEmpty, false},
-		{"推論器なし", cover * 1.2, nil, CellEmpty, false},
+		{"k-NN でない", cover * 1.2, &testutil.StubPredictor{Class: 0}, classify.CellEmpty, false},
+		{"推論器なし", cover * 1.2, nil, classify.CellEmpty, false},
 	}
 	for _, c := range cases {
 		got := classifyCellInfo(cell, testutil.BoardV, c.emptyMax, c.m)
@@ -63,16 +66,16 @@ func TestOverturnEmpty(t *testing.T) {
 // 全列がグリッド線として落ちてマスクが作れない。
 func TestOverturnEmptyUnmeasured(t *testing.T) {
 	img := testutil.MakeBoardImage([]testutil.Piece{{Row: 4, Col: 4}})
-	br := BoardRegionFromRect(0, 0, testutil.Cell*9, testutil.Cell*9)
+	br := region.BoardRegionFromRect(0, 0, testutil.Cell*9, testutil.Cell*9)
 	cell := br.ExtractCell(img, 4, 4)
 	kn := NewKNN([]TrainingSample{{Input: CellToInput(cell), Label: LabelToClass("P")}})
 
-	res := overturnEmpty(cell, cellClass{cat: CellEmpty, cover: classify.CoverUnmeasured}, classify.EmptyCoverMax, kn)
-	if res.cat != CellPieceUp || !res.overturned {
+	res := overturnEmpty(cell, cellClass{cat: classify.CellEmpty, cover: classify.CoverUnmeasured}, classify.EmptyCoverMax, kn)
+	if res.cat != classify.CellPieceUp || !res.overturned {
 		t.Errorf("被覆率を測れないマスを照合に回していない: cat=%v overturned=%v", res.cat, res.overturned)
 	}
-	res = overturnEmpty(cell, cellClass{cat: CellEmpty, cover: 0}, classify.EmptyCoverMax, kn)
-	if res.cat != CellEmpty {
+	res = overturnEmpty(cell, cellClass{cat: classify.CellEmpty, cover: 0}, classify.EmptyCoverMax, kn)
+	if res.cat != classify.CellEmpty {
 		t.Errorf("被覆率 0 のマスを照合に回した: cat=%v", res.cat)
 	}
 }

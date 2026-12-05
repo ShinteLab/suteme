@@ -10,6 +10,8 @@ import (
 	"sort"
 	"testing"
 
+	"github.com/ShinteLab/suteme/internal/recognize"
+
 	"github.com/ShinteLab/suteme/internal/testutil"
 )
 
@@ -90,7 +92,7 @@ func TestEmptiedPiecesRead(t *testing.T) {
 	}
 }
 
-// emptiedDistances は調査用に照合の距離を文字列にする（emptyDistNorm で正規化）。
+// emptiedDistances は調査用に照合の距離を文字列にする（EmptyDistNorm で正規化）。
 func emptiedDistances(kn *KNN, img image.Image, r *Result, row, col int) string {
 	if kn == nil {
 		return ""
@@ -100,18 +102,11 @@ func emptiedDistances(kn *KNN, img image.Image, r *Result, row, col int) string 
 	if cell == nil {
 		return ""
 	}
-	up := kn.PieceDistance(cell) / emptyDistNorm
-	down := kn.PieceDistance(Rotate180(cell)) / emptyDistNorm
+	up := kn.PieceDistance(cell) / recognize.EmptyDistNorm
+	down := kn.PieceDistance(Rotate180(cell)) / recognize.EmptyDistNorm
 	full := [2][]float64{CellToInputFull(cell), CellToInputFull(Rotate180(cell))}
-	best := math.Inf(1)
-	for _, s := range kn.empties {
-		for _, in := range full {
-			if d, ok := dist2(in, s.Input, best); ok {
-				best = d
-			}
-		}
-	}
-	return "piece(up/down)=" + ftoa(up) + "/" + ftoa(down) + " empty=" + ftoa(best/emptyDistNorm)
+	best := recognize.NearestEmpty(kn, full)
+	return "piece(up/down)=" + ftoa(up) + "/" + ftoa(down) + " empty=" + ftoa(best/recognize.EmptyDistNorm)
 }
 
 func ftoa(v float64) string {
