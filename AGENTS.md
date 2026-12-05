@@ -91,13 +91,57 @@ $env:SUTEME_SLOW=1; go test -timeout 6h ./...   # 計測まで全部
 
 ## ファイル構成
 
-**ルートのパッケージは層に分けてある。下の層は上の層を参照しない**（同じ層の中は自由）。
-いずれサブパッケージに切り出すための線引きで、上向きの参照を足すとそこで切れなくなる。
-検出は分類にも認識にも依らない（盤の地色 `BoardColor` は盤の外枠の層に置いてある）。
-**`layer_test.go`（`TestLayers`）が型情報で参照を調べて、上向きの参照と層の決まっていないファイルで落ちる。**
-ファイルを足したら、下の表と `layer_test.go` の `fileLayers` の両方に層を書くこと。
+**ルートの `suteme` パッケージは公開 API と窓口だけを持ち、中身は層ごとの `internal/` パッケージにある。**
+ikkyoku などの使う側は今までどおり `suteme.X` だけを使う（`internal/` は import できない）。
 
-| 層 | ファイル | 役割 |
+- **層: 下回り → 盤の外枠 → 分類 / 検出 → 認識 → 公開 API。下の層は上の層を参照しない**（同じ層の中は自由）。
+  検出は分類にも認識にも依らない（盤の地色 `BoardColor` は盤の外枠に置いてある）。認識は検出を参照してよい
+  （`HiddenCellsWith`）。**`layer_test.go`（`TestLayers`）が internal どうしの import とルートからの参照を層で調べて落とす。**
+  パッケージを足したら `pkgLayers` に、ルートにファイルを足したら `fileLayers` に層を書くこと
+- **公開 API はルートにしか無い。** internal の公開名（大文字）は公開 API ではない。公開したい名前は internal に
+  書いてから、ルートの窓口 `<pkg>_api.go` に型の別名（`type X = pkg.X`）か薄い関数を足す
+- ⚠️ **窓口で別名にしている型（`BoardRegion` / `KNN` / `StripJudge` など）に公開のメソッドやフィールドを足すと、
+  そのまま `suteme.X` の公開 API になる。** パッケージの外から触らせたいだけなら、パッケージ直下の関数にする
+  （`recognize.NearestEmpty` のように）
+- **内部の振る舞いを確かめるテストは、そのパッケージの中に置く**（非公開の名前を使える）。公開 API を通して
+  確かめるテストはルートに置く。テストの共通の補助（保存済み局面の読み込み・合成盤面など）は `internal/testutil`
+
+| パッケージ | ファイル | 役割 |
+|---|---------|------|
+| ルート（公開 API） | `suteme.go` | `Recognize` / `LoadSFEN` / `LoadSFENWith` / `SetPredictor`・`ViewDebug` |
+| | `option.go` | 認識オプション（`Option` / `WithChecks` / `WithErrorOn` / `WithHandTo` ほか）|
+| | `result.go` | 認識結果 `Result`（駒数・持ち駒・違反）と `BoardError` / `ErrInvalidBoard` |
+| | `debug.go` | 認識過程の観測情報 `Debug`（盤面矩形・その決め方・推論器・マスごとの結果）|
+| | `embed.go` | **ファイル以外から認識器を渡す**ときの説明だけ（実体は `PredictorFrom` / `OrientMatcherFrom` が認識、`StripJudgeFrom` が検出）|
+| | `komadai.go` | **駒台推定**: `ValidatePieces` / `CountFromSFEN`（盤面 + 駒台 = 全駒 検証）|
+| | `analyze.go` | `Analyze()` / `AnalyzeResult` / `DrawBoard()` |
+| | `board.go` / `piece.go` | `Board` / `BoardRow` / `BoardSquare`・`Piece` / `PieceType` データモデル・SFEN出力 |
+| | `version.go` | **版**: `Version()`（`_cmd/version` を埋め込む）|
+| | `<pkg>_api.go` | **internal の公開名の窓口**（`imaging` / `region` / `classify` / `detect` / `recognize`）|
+| `internal/recognize`（認識） | `predictor.go` | **推論器の約束と読み込み**: `Predictor` / `OrientationMatcher` / `ConcurrentPredictor`・素性 `PredictorDebug`・`LoadPredictor` / `PredictorFrom`・学習データのファイル名（`DefaultDataFile` ほか）|
+| | `recognize.go` | **盤面の認識**: 81マスを読んで盤面文字列にする（`RecognizeBoard` / `RecognizeBoardDetail`）・マスごとの記録 `CellDebug`・81マスの並列化（`recognizeCells`）|
+| | `boardorient.go` | **空/先手/後手の判定**: `BoardOrient` / `ClassifyCellFor`（向きの回転照合）・分類器の「空」を照合で駒に戻す（`overturnEmpty`）|
+| | `knn.go` | **駒種認識(k-NN)**: 学習不要・最近傍 1 件で駒種を決める。現在の主認識器。1 位と 2 位の駒種の距離（`nearestTwo` / `dist2`）と確信度（`pieceConf`）|
+| | `model.go` | **駒種認識(NN推論)**: gobrain `Model` の読み込み（`LoadModel` / `ReadModel`）と推論（比較用。主認識器は k-NN）|
+| | `orient.go` | **向き照合データの探索**: `orient_data_v3.bin`・`SetOrientMatcher` / `OrientMatcherFrom`（NN を配る構成の穴埋め）|
+| | `feature.go` | **入力ベクトル**: マスの中央の切り出し（`CellToInput` / `SampleInput`）・勾配方向の特徴（`gradientVector`。40px・8x8 セル・9 方向 = 576 次元）|
+| | `trainingdata.go` | **学習データ**: `TrainingData` / `TrainingSample`・ファイル形式（v4 バイナリ。`SaveTrainingData` / `LoadTrainingData` / `ReadTrainingData`）|
+| | `label.go` | **クラスとラベル**: 駒種 14 + 空のクラス番号・`LabelToClass` / `ClassToLabel`・`InputSize` / `NumClasses` |
+| `internal/classify`（分類） | `classify.go` | **空/先手/後手の分類**: 画像処理のみ（学習不要）・`BoardEmptyCover`・マスの局所地色 `cellBoardColor` |
+| `internal/detect`（検出） | `detect.go` | **盤面検出**: エッジ投影 → ピーク検出 → 等間隔の 10 本 → 外枠の微調整・1マス滑りの戻し（`DetectBoard`）・検出の信頼度の下限 `MinBoardConfidence` |
+| | `segment.go` | **盤領域の絞り込み**: 横線の線分抽出 → x/y 範囲のクラスタ → `boardROIs` |
+| | `validate.go` | 盤面検出の妥当性チェック（背景色の均一性 × グリッド整合度）|
+| | `unslip.go` | **1マス滑りの補正(学習)**: 盤の縁の帯が盤か外かを k-NN で判定・`StripJudge`・帯データの入出力（`ReadStripData` / `StripJudgeFrom` ほか）|
+| | `snapgrid.go` | **切り出しを撮り方に依らせない**: 外枠を格子線へサブピクセルで合わせ直す（`SnapToGrid`）|
+| | `visible.go` | **見えないマス**: 手や頭が盤に被ったマスの判定（罫線の交点が見えているか）・`HiddenCells` / `HiddenCellsWith`・遮られたマス `occludedCells`（検出の 1 マス戻しに使う）|
+| `internal/region`（盤の外枠） | `region.go` | **盤の外枠とマス割り**: `BoardRegion` / `BoardRegionFromRect`・マスの切り出し `ExtractCell`（余白は盤の外枠で切る）・盤の地色 `BoardColor` |
+| `internal/imaging`（下回り） | `imaging.go` | グレースケール変換・二値化・`BoxBlur`（分離＋窓和）・Sobel・`Rotate180`・面積平均の縮小（`ResizeGray`）・輝度の中央値 |
+| | `grayplane.go` | **盤の範囲の輝度を先に作る**: `WithGrayPlane`（切り出し・検証が同じ輝度を読む）・`ParallelFor` |
+| | `draw.go` | Bresenham 線描画・PNG 保存 |
+| `internal/fileio`（下回り） | `fileio.go` | **ファイル表現の下回り**: float32 への丸め（`Quantize`）・`AsPeeker` |
+| `internal/testutil`（テスト専用） | `data.go` / `board.go` / `blur.go` / `stub.go` | 保存済み局面の読み込み（`FindDataDir` / `LoadSavedBoards` / `MapSavedBoards`。`data/` はモジュールのルートから引く）・合成盤面（`MakeBoardImage`）・`BoxBlur` の素直な実装・推論器の代役 |
+
+| ファイル | 役割 |
 |---|---------|------|
 | 公開 API | `suteme.go` | `Recognize` / `LoadSFEN` / `LoadSFENWith` / `LoadPredictor` / `SetPredictor`・`ViewDebug` |
 | | `option.go` | 認識オプション（`Option` / `WithChecks` / `WithErrorOn` / `WithHandTo` ほか）|
@@ -161,12 +205,12 @@ $env:SUTEME_SLOW=1; go test -timeout 6h ./...   # 計測まで全部
 
 | 資料 | 中身 | 触る前に読むコード |
 |---|---|---|
-| [`_docs/detect.md`](_docs/detect.md) | 盤面検出・切り出しを撮り方に依らせない（`SnapToGrid`）・盤領域の絞り込み・検証・1マス滑り・見えないマス | `detect.go` `region.go` `snapgrid.go` `segment.go` `validate.go` `unslip.go` `visible.go` `grayplane.go` |
-| [`_docs/classify.md`](_docs/classify.md) | 空/先手/後手の分類器（画像処理だけ）| `classify.go` |
-| [`_docs/recognize.md`](_docs/recognize.md) | シフト不変性・NN・k-NN・空の判定・認識の流れ・向きの回転照合 | `knn.go` `predictor.go` `recognize.go` `boardorient.go` `label.go` `model.go` `feature.go` `training/training.go` |
+| [`_docs/detect.md`](_docs/detect.md) | 盤面検出・切り出しを撮り方に依らせない（`SnapToGrid`）・盤領域の絞り込み・検証・1マス滑り・見えないマス | `internal/detect/` `internal/region/` `internal/imaging/grayplane.go` |
+| [`_docs/classify.md`](_docs/classify.md) | 空/先手/後手の分類器（画像処理だけ）| `internal/classify/` |
+| [`_docs/recognize.md`](_docs/recognize.md) | シフト不変性・NN・k-NN・空の判定・認識の流れ・向きの回転照合 | `internal/recognize/` `training/training.go` |
 | [`_docs/performance.md`](_docs/performance.md) | テストの時間・学習・認識・盤面検出の速さ | 速くする変更すべて |
-| [`_docs/distribution.md`](_docs/distribution.md) | 認識器を配る・書き出し・バイナリへの埋め込み・学習データのファイル形式 | `embed.go` `orient.go` `trainingdata.go` `training/compact.go` `training/orient.go` |
-| [`_docs/library-api.md`](_docs/library-api.md) | パッケージの分け方・先後の規約・公開 API・認識オプション・認識過程の観測 | `suteme.go` `option.go` `result.go` `debug.go` `komadai.go` |
+| [`_docs/distribution.md`](_docs/distribution.md) | 認識器を配る・書き出し・バイナリへの埋め込み・学習データのファイル形式 | `embed.go` `internal/recognize/predictor.go` `internal/recognize/orient.go` `internal/recognize/trainingdata.go` `internal/detect/unslip.go` `training/compact.go` `training/orient.go` |
+| [`_docs/library-api.md`](_docs/library-api.md) | パッケージの分け方・先後の規約・公開 API・認識オプション・認識過程の観測 | `suteme.go` `option.go` `result.go` `debug.go` `komadai.go` `*_api.go` |
 | [`_docs/training-server.md`](_docs/training-server.md) | 学習用サーバの起動・API・画面・履歴・外部からの登録・評価・データの置き場所 | `training/` の残り・`training/static/index.html` |
 | [`_docs/data-collection.md`](_docs/data-collection.md) | 対応する画像の種類・学習データの集め方 | 何を集めるか・何で測るかを決めるとき |
 | [`_docs/look-holdout.md`](_docs/look-holdout.md) | 見た目ホールドアウトの束ね方を確かめた記録 | `training/lookgroup.go` |

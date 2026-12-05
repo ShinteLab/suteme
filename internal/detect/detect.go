@@ -1,3 +1,6 @@
+// Package detect は画像から盤面の外枠を見つける（検出・検証・1マス滑りの補正・格子線への合わせ直し・見えないマス）。
+//
+// 分類にも認識にも依らない（_docs/detect.md）。
 package detect
 
 import (

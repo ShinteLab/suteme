@@ -1,3 +1,4 @@
+// Package region は盤の外枠とマス割り（BoardRegion）・マスの切り出し・盤の地色。
 package region
 
 import (
