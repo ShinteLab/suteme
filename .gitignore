@@ -28,5 +28,8 @@ data/
 # 配布用の書き出し（training/compact.go。学習データから作り直せる）
 dist/
 
+# suteme-training のログ（データディレクトリの下。_cmd/suteme-training/logfile.go）
+logs/
+
 # Go ビルドキャッシュ
 /vendor/

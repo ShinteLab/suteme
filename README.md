@@ -178,6 +178,10 @@ suteme-training -port 8888 D:/path/to/suteme-data
 suteme-training -addr localhost:8888 -base /st D:/path/to/suteme-data
 ```
 
+ログは標準エラーと `<データディレクトリ>/logs/suteme-training-YYYY-MM-DD.log` の両方に出る
+（`-log` で置き場所を変えられる。`-log -` でファイルには書かない。`-log-level debug` で細かく出す）。
+異常終了したときのスタックトレースは同じ場所の `crash.log`。
+
 5 つのタブで工程を分けてある。
 
 | タブ | すること |

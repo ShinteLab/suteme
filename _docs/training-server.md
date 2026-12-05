@@ -29,10 +29,22 @@ UI は `training/static/index.html`（embed）。
 ### 起動
 
 ```
-go run ./_cmd/suteme-training/ [-addr localhost:8888 | -port 8888] [-base /st] [データディレクトリ]
+go run ./_cmd/suteme-training/ [-addr localhost:8888 | -port 8888] [-base /st] [-log logs] [-log-level info] [データディレクトリ]
 ```
 
 起動時に `model_v10.json` があれば自動ロード。
+
+**ログは標準エラーと日ごとのファイルの両方に出す**（`_cmd/suteme-training/logfile.go`。2026-12-06）。
+プロキシの裏で動かすとコンソールが残らず、不具合も学習の進み具合も追えなかったため。
+
+- 既定の置き場所は `<データディレクトリ>/logs/suteme-training-YYYY-MM-DD.log`（追記。日付が変われば次のファイル）。
+  `-log` で変えられる（起動した場所からの相対）。`-log -` ならファイルには書かない
+- `-log-level` は debug / info / warn / error（既定 info）
+- 異常終了（panic・fatal error）のスタックトレースは slog を通らないので、同じ場所の `crash.log` に追記する
+  （`debug.SetCrashOutput`）
+- **古いファイルは消さない**（要らなければ手で消す）
+- 出力先とレベルを決めるのはこのコマンドだけ。`training` パッケージは `*slog.Logger` を受け取るだけ（`SetLogger`）。
+  コマンドは `slog.SetDefault` するので、`log.Printf` や `net/http` の内部のエラーも同じ所へ出る
 
 `-export` を付けるとサーバを起動せず、配布用の書き出し（既定は `dist/`。`-out` で変えられる）
 だけをして終わる（下の「書き出し方」）。
