@@ -78,6 +78,47 @@ func TestRecognizeDebug(t *testing.T) {
 	}
 }
 
+// ReadCells は Recognize と同じ読み方をする: 前に読んだ Debug.Cells のマス割りで
+// 指定したマスを読み直すと、Debug.Cells と同じ結果になる。範囲外の番号は Row/Col が -1。
+func TestReadCellsMatchesRecognize(t *testing.T) {
+	img := testutil.MakeBoardImage([]testutil.Piece{
+		{Row: 2, Col: 3, Gote: true},
+		{Row: 6, Col: 5},
+	})
+	p := &testutil.StubPredictor{Class: recognize.LabelToClass("K")}
+	r, err := Recognize(img, WithPredictor(p))
+	if err != nil {
+		t.Fatalf("Recognize: %v", err)
+	}
+	br := &BoardRegion{Bounds: r.Debug.Region}
+	for _, c := range r.Debug.Cells {
+		br.Cells[c.Row][c.Col] = c.Rect
+	}
+
+	idx := []int{2*9 + 3, 6*9 + 5, 0, 80, 81, -1}
+	got, err := ReadCells(img, br, idx, WithPredictor(p))
+	if err != nil {
+		t.Fatalf("ReadCells: %v", err)
+	}
+	if len(got) != len(idx) {
+		t.Fatalf("len = %d, want %d", len(got), len(idx))
+	}
+	for k, i := range idx[:4] {
+		if want := *r.Debug.Cell(i/9, i%9); got[k] != want {
+			t.Errorf("マス %d = %+v, want %+v", i, got[k], want)
+		}
+	}
+	for k, i := range idx[4:] {
+		if c := got[4+k]; c.Row != -1 || c.Col != -1 || c.Piece != "" {
+			t.Errorf("範囲外のマス %d = %+v", i, c)
+		}
+	}
+
+	if _, err := ReadCells(img, nil, idx, WithPredictor(p)); err == nil {
+		t.Error("盤の領域が nil でもエラーにならない")
+	}
+}
+
 // WithRect で座標を渡した場合は RegionSource がその旨を示し、
 // 矩形もそのまま載ること（信頼度でゲートしないので低くても採用される）。
 func TestRecognizeDebugRegionFromOption(t *testing.T) {

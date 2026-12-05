@@ -3,7 +3,6 @@ package suteme
 // internal/recognize の公開名の窓口（中身はそちら。`go doc` で読める説明もそちらにある）。
 
 import (
-	"image"
 	"io"
 
 	"github.com/ShinteLab/suteme/internal/recognize"
@@ -14,16 +13,6 @@ type CellDebug = recognize.CellDebug
 
 // ClassEmpty は空マスのクラスID。駒種 14 クラスの次に置く。
 const ClassEmpty = recognize.ClassEmpty
-
-// ClassToBaseLabel は ClassToLabel の別名
-func ClassToBaseLabel(class int) string {
-	return recognize.ClassToBaseLabel(class)
-}
-
-// ClassifyCellFor は推論器も使ってマスを 空/先手/後手 に分類する。
-func ClassifyCellFor(cell image.Image, boardColor uint8, m Predictor) (cat CellCategory, byMatch bool) {
-	return recognize.ClassifyCellFor(cell, boardColor, m)
-}
 
 // ConcurrentPredictor は複数のゴルーチンから同時に `Predict` を呼べる推論器。
 type ConcurrentPredictor = recognize.ConcurrentPredictor
