@@ -239,3 +239,33 @@ func resizeGray(src image.Image, w, h int) *image.Gray {
 	}
 	return dst
 }
+
+func medianBrightnessRect(img image.Image, rect image.Rectangle) uint8 {
+	if rect.Empty() {
+		return 0
+	}
+	var hist [256]int
+	if sg, ok := img.(*image.Gray); ok && rect.In(sg.Rect) {
+		for y := rect.Min.Y; y < rect.Max.Y; y++ {
+			o := sg.PixOffset(rect.Min.X, y)
+			for _, v := range sg.Pix[o : o+rect.Dx()] {
+				hist[v]++
+			}
+		}
+	} else {
+		for y := rect.Min.Y; y < rect.Max.Y; y++ {
+			for x := rect.Min.X; x < rect.Max.X; x++ {
+				hist[grayValue(img.At(x, y))]++
+			}
+		}
+	}
+	half := rect.Dx() * rect.Dy() / 2
+	sum := 0
+	for v, n := range hist {
+		sum += n
+		if sum > half {
+			return uint8(v)
+		}
+	}
+	return 255
+}

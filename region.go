@@ -98,3 +98,14 @@ func (br *BoardRegion) extractCellAt(src image.Image, cell image.Rectangle, clip
 	}
 	return dst
 }
+
+// BoardColor は盤の地色（グレースケール明度）を推定する。
+// 盤面領域の全画素の中央値を採る。駒が置かれていても盤の地色が
+// 最も広い領域を占めるため、中央値は安定して地色を指す
+// （マスごとの中央値の中央値だと、駒を持つマスが半数を超える序盤で崩れる）。
+func BoardColor(img image.Image, br *BoardRegion) uint8 {
+	if img == nil || br == nil {
+		return 0
+	}
+	return medianBrightnessRect(img, br.Bounds.Intersect(img.Bounds()))
+}

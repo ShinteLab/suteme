@@ -1,12 +1,8 @@
 package suteme
 
 import (
-	"bufio"
-	"encoding/json"
 	"fmt"
 	"io"
-
-	"github.com/goml/gobrain"
 )
 
 // 認識器を**ファイル以外から**渡すための口。
@@ -39,34 +35,6 @@ import (
 // **name は観測用のラベル**（`Debug` の "<- ここ" に出る。`Result.Debug`）。
 // 埋め込むと元のファイル名が残らないので、**どの版を焼き込んだのかを
 // 名乗らせる**ための引数。空文字でもよい。
-
-// ReadTrainingData は学習データを io.Reader から読む。
-// バイナリ（現行）と旧 JSON のどちらでも読める（`LoadTrainingData` と同じ）。
-func ReadTrainingData(r io.Reader) (*TrainingData, error) {
-	br := asPeeker(r)
-	head, err := br.Peek(1)
-	if err != nil {
-		return nil, err
-	}
-	if head[0] == '{' {
-		return readTrainingDataJSON(br)
-	}
-	return readTrainingData(br)
-}
-
-// ReadStripData は帯データ（1マス滑りの判定器）を io.Reader から読む。
-func ReadStripData(r io.Reader) ([]StripSample, error) {
-	return readStripData(asPeeker(r))
-}
-
-// ReadModel は gobrain の NN モデル（JSON）を io.Reader から読む。
-func ReadModel(r io.Reader) (*Model, error) {
-	var nn gobrain.FeedForward
-	if err := json.NewDecoder(r).Decode(&nn); err != nil {
-		return nil, err
-	}
-	return &Model{NN: &nn}, nil
-}
 
 // PredictorFrom は駒種推論器を io.Reader から作る。
 //
@@ -128,13 +96,4 @@ func OrientMatcherFrom(r io.Reader, name string) (OrientationMatcher, error) {
 	}
 	kn.source = name
 	return kn, nil
-}
-
-// asPeeker は Peek できる Reader にする。
-// 既に bufio.Reader ならそのまま使う（二重にバッファしない）。
-func asPeeker(r io.Reader) *bufio.Reader {
-	if br, ok := r.(*bufio.Reader); ok {
-		return br
-	}
-	return bufio.NewReaderSize(r, 1<<20)
 }

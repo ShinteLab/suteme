@@ -472,3 +472,8 @@ func readStripData(r io.Reader) ([]StripSample, error) {
 	}
 	return out, nil
 }
+
+// ReadStripData は帯データ（1マス滑りの判定器）を io.Reader から読む。
+func ReadStripData(r io.Reader) ([]StripSample, error) {
+	return readStripData(asPeeker(r))
+}

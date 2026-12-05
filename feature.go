@@ -168,9 +168,6 @@ func SampleInput(cell image.Image, class int) []float64 {
 	return CellToInput(cell)
 }
 
-// quantize は float32 の精度へ丸める（ファイル表現と揃えるため。CellToInput 参照）
-func quantize(v float64) float64 { return float64(float32(v)) }
-
 // cropImage は画像の一部を切り出す。SubImage を持たない実装のために
 // グレースケールへ落としてから切る道も用意しておく。
 func cropImage(src image.Image, r image.Rectangle) image.Image {
