@@ -1,11 +1,11 @@
-package suteme
+package classify
 
 import (
 	"image"
 	"image/color"
 	"testing"
 
-	"github.com/ShinteLab/suteme/internal/classify"
+	"github.com/ShinteLab/suteme/internal/region"
 
 	"github.com/ShinteLab/suteme/internal/imaging"
 )
@@ -25,20 +25,20 @@ func TestAdaptiveEmptyCover(t *testing.T) {
 		0.13, 0.16, 0.19, 0.22, 0.25, 0.27,
 	}
 
-	if got := classify.AdaptiveEmptyCover(patterned); got <= 0.14 || got >= 0.40 {
+	if got := adaptiveEmptyCover(patterned); got <= 0.14 || got >= 0.40 {
 		t.Errorf("分かれている盤: 境目 %.3f は空(max 0.14)と駒(min 0.40)の間に来るべき", got)
 	}
-	if got := classify.AdaptiveEmptyCover(woodgrain); got != classify.EmptyCoverMax {
-		t.Errorf("木目の盤: 境目 %.3f、既定の %.3f のままであるべき", got, classify.EmptyCoverMax)
+	if got := adaptiveEmptyCover(woodgrain); got != EmptyCoverMax {
+		t.Errorf("木目の盤: 境目 %.3f、既定の %.3f のままであるべき", got, EmptyCoverMax)
 	}
 	// 実写のように空と駒が重なる盤も既定のまま
 	overlap := []float64{0.02, 0.05, 0.11, 0.18, 0.24, 0.29, 0.36, 0.38, 0.42}
-	if got := classify.AdaptiveEmptyCover(overlap); got != classify.EmptyCoverMax {
-		t.Errorf("重なる盤: 境目 %.3f、既定の %.3f のままであるべき", got, classify.EmptyCoverMax)
+	if got := adaptiveEmptyCover(overlap); got != EmptyCoverMax {
+		t.Errorf("重なる盤: 境目 %.3f、既定の %.3f のままであるべき", got, EmptyCoverMax)
 	}
-	// 境目は EmptyCoverHigh を超えない（超えると木目の盤の駒を飲み込む）
-	if got := classify.AdaptiveEmptyCover([]float64{0.01, 0.02, 0.55, 0.60}); got > classify.EmptyCoverHigh {
-		t.Errorf("境目 %.3f が上限 %.3f を超えている", got, classify.EmptyCoverHigh)
+	// 境目は emptyCoverHigh を超えない（超えると木目の盤の駒を飲み込む）
+	if got := adaptiveEmptyCover([]float64{0.01, 0.02, 0.55, 0.60}); got > emptyCoverHigh {
+		t.Errorf("境目 %.3f が上限 %.3f を超えている", got, emptyCoverHigh)
 	}
 }
 
@@ -59,7 +59,7 @@ func TestExtractCellStaysInsideBoard(t *testing.T) {
 			img.Set(x, y, color.RGBA{200, 180, 140, 255})
 		}
 	}
-	br := BoardRegionFromRect(board.Min.X, board.Min.Y, board.Max.X, board.Max.Y)
+	br := region.BoardRegionFromRect(board.Min.X, board.Min.Y, board.Max.X, board.Max.Y)
 
 	for _, rc := range [][2]int{{0, 0}, {0, 8}, {8, 0}, {8, 8}, {0, 4}, {4, 0}} {
 		cell := br.ExtractCell(img, rc[0], rc[1])
