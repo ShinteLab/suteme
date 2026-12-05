@@ -92,14 +92,21 @@ $env:SUTEME_SLOW=1; go test -timeout 6h ./...   # 計測まで全部
 ## ファイル構成
 
 **ルートの `suteme` パッケージは公開 API と窓口だけを持ち、中身は層ごとの `internal/` パッケージにある。**
-ikkyoku などの使う側は今までどおり `suteme.X` だけを使う（`internal/` は import できない）。
+ikkyoku などの使う側は `suteme.X`（認識する側）と `training.X`（学習データを作る側）だけを使う
+（`internal/` は import できない）。
 
 - **層: 下回り → 盤の外枠 → 分類 / 検出 → 認識 → 公開 API。下の層は上の層を参照しない**（同じ層の中は自由）。
   検出は分類にも認識にも依らない（盤の地色 `BoardColor` は盤の外枠に置いてある）。認識は検出を参照してよい
   （`HiddenCellsWith`）。**`layer_test.go`（`TestLayers`）が internal どうしの import とルートからの参照を層で調べて落とす。**
   パッケージを足したら `pkgLayers` に、ルートにファイルを足したら `fileLayers` に層を書くこと
-- **公開 API はルートにしか無い。** internal の公開名（大文字）は公開 API ではない。公開したい名前は internal に
-  書いてから、ルートの窓口 `<pkg>_api.go` に型の別名（`type X = pkg.X`）か薄い関数を足す
+- **公開 API はルート（認識する側）と `training`（学習データを作る側）にしか無い。** internal の公開名（大文字）は
+  公開 API ではない。公開したい名前は internal に書いてから、窓口（ルートの `<pkg>_api.go` / `training/types_api.go`）に
+  型の別名（`type X = pkg.X`）か薄い関数を足す
+- **ルートに出すのは「画像 → 盤面」に要るものだけ**（認識・検出・推論器と帯の判定器の読み込み・観測）。
+  学習データの型や入力ベクトル、マスを読む部品（分類・回転・ラベル変換）は出さない。マスを読むなら
+  `Recognize` か `ReadCells`（読み方が 1 か所に揃う）。**`training` は同じモジュールなので internal を直接
+  import する**（ルートの窓口を学習側のために広げない）。`training` の公開関数に internal の型が出るときは
+  `training/types_api.go` で別名にする（外から名指しできるように）
 - ⚠️ **窓口で別名にしている型（`BoardRegion` / `KNN` / `StripJudge` など）に公開のメソッドやフィールドを足すと、
   そのまま `suteme.X` の公開 API になる。** パッケージの外から触らせたいだけなら、パッケージ直下の関数にする
   （`recognize.NearestEmpty` のように）
@@ -108,17 +115,16 @@ ikkyoku などの使う側は今までどおり `suteme.X` だけを使う（`in
 
 | パッケージ | ファイル | 役割 |
 |---|---------|------|
-| ルート（公開 API） | `suteme.go` | `Recognize` / `LoadSFEN` / `LoadSFENWith` / `SetPredictor` |
+| ルート（公開 API） | `suteme.go` | `Recognize` / `ReadCells`（指定したマスだけを読む）/ `LoadSFEN` / `LoadSFENWith` / `SetPredictor` |
 | | `option.go` | 認識オプション（`Option` / `WithChecks` / `WithErrorOn` / `WithHandTo` ほか）|
 | | `result.go` | 認識結果 `Result`（駒数・持ち駒・違反）と `BoardError` / `ErrInvalidBoard` |
 | | `debug.go` | 認識過程の観測情報 `Debug`（盤面矩形・その決め方・推論器・マスごとの結果）|
 | | `embed.go` | **ファイル以外から認識器を渡す**ときの説明だけ（実体は `PredictorFrom` / `OrientMatcherFrom` が認識、`StripJudgeFrom` が検出）|
 | | `komadai.go` | **駒台推定**: `ValidatePieces` / `CountFromSFEN`（盤面 + 駒台 = 全駒 検証）|
-| | `analyze.go` | `Analyze()` / `AnalyzeResult` / `DrawBoard()` |
 | | `version.go` | **版**: `Version()`（`_cmd/version` を埋め込む）|
-| | `<pkg>_api.go` | **internal の公開名の窓口**（`imaging` / `region` / `classify` / `detect` / `recognize`）|
+| | `<pkg>_api.go` | **internal の公開名の窓口**（`region` / `classify` / `detect` / `recognize`）|
 | `internal/recognize`（認識） | `predictor.go` | **推論器の約束と読み込み**: `Predictor` / `OrientationMatcher` / `ConcurrentPredictor`・素性 `PredictorDebug`・`LoadPredictor` / `PredictorFrom`・学習データのファイル名（`DefaultDataFile` ほか）|
-| | `recognize.go` | **盤面の認識**: 81マスを読んで盤面文字列にする（`RecognizeBoard` / `RecognizeBoardDetail`）・マスごとの記録 `CellDebug`・81マスの並列化（`recognizeCells`）|
+| | `recognize.go` | **盤面の認識**: 81マスを読んで盤面文字列にする（`RecognizeBoard` / `RecognizeBoardDetail`）・指定したマスだけを読む（`ReadCellsDetail`）・マスを 1 つ読む（`readCell`。どちらもこれを通る）・マスごとの記録 `CellDebug`・マスの並列化（`recognizeCells`）|
 | | `boardorient.go` | **空/先手/後手の判定**: `BoardOrient` / `ClassifyCellFor`（向きの回転照合）・分類器の「空」を照合で駒に戻す（`overturnEmpty`）|
 | | `knn.go` | **駒種認識(k-NN)**: 学習不要・最近傍 1 件で駒種を決める。現在の主認識器。1 位と 2 位の駒種の距離（`nearestTwo` / `dist2`）と確信度（`pieceConf`）|
 | | `model.go` | **駒種認識(NN推論)**: gobrain `Model` の読み込み（`LoadModel` / `ReadModel`）と推論（比較用。主認識器は k-NN）|
@@ -130,7 +136,7 @@ ikkyoku などの使う側は今までどおり `suteme.X` だけを使う（`in
 | `internal/detect`（検出） | `detect.go` | **盤面検出**: エッジ投影 → ピーク検出 → 等間隔の 10 本 → 外枠の微調整・1マス滑りの戻し（`DetectBoard`）・検出の信頼度の下限 `MinBoardConfidence` |
 | | `segment.go` | **盤領域の絞り込み**: 横線の線分抽出 → x/y 範囲のクラスタ → `boardROIs` |
 | | `validate.go` | 盤面検出の妥当性チェック（背景色の均一性 × グリッド整合度）|
-| | `unslip.go` | **1マス滑りの補正(学習)**: 盤の縁の帯が盤か外かを k-NN で判定・`StripJudge`・帯データの入出力（`ReadStripData` / `StripJudgeFrom` ほか）|
+| | `unslip.go` | **1マス滑りの補正(学習)**: 盤の縁の帯が盤か外かを k-NN で判定・`StripJudge`・帯データの入出力（`LoadStripJudge` / `StripJudgeFrom` / `SaveStripData` ほか）|
 | | `snapgrid.go` | **切り出しを撮り方に依らせない**: 外枠を格子線へサブピクセルで合わせ直す（`SnapToGrid`）|
 | | `visible.go` | **見えないマス**: 手や頭が盤に被ったマスの判定（罫線の交点が見えているか）・`HiddenCells` / `HiddenCellsWith`・遮られたマス `occludedCells`（検出の 1 マス戻しに使う）|
 | `internal/region`（盤の外枠） | `region.go` | **盤の外枠とマス割り**: `BoardRegion` / `BoardRegionFromRect`・マスの切り出し `ExtractCell`（余白は盤の外枠で切る）・盤の地色 `BoardColor` |
@@ -145,6 +151,8 @@ ikkyoku などの使う側は今までどおり `suteme.X` だけを使う（`in
 | ファイル | 役割 |
 |---------|------|
 | `training/training.go` | **学習パッケージ**: `Train` / `BalanceData` / `ClassDistribution` / `SaveModel` |
+| `training/types_api.go` | **学習データを作る側の公開 API**: `TrainingData` / `TrainingSample` / `CellToInput` / `StripSample` / `StripInput` / `Save*` / `Load*`・`Model`（中身は internal）|
+| `training/analyze.go` | 解析タブの検出結果（エッジ画像と盤の外枠。`analyze`）|
 | `training/server.go` | **学習用Webサーバ**: `Serve(port)`・APIハンドラ・履歴管理・UI embed |
 | `training/version.go` | **画面に出す版**: `/api/version`（版 + ビルド情報のコミット）|
 | `training/logger.go` | **ログの差し込み口**: `SetLogger`（受け口は `*slog.Logger` だけ。設定は持たない）|
@@ -268,7 +276,10 @@ SFEN 文字列を生成 → ValidatePieces で駒数検証
 
 - **空/先手/後手を出す所は必ず `BoardOrient.Classify`（`ClassifyAt` / `ClassifyCellFor`）を通す。**
   素の `ClassifyCellWith` や `ClassifyBoard` で別に作ると、保存される SFEN と食い違う。81マスを読むなら
-  `Recognize`（`WithRegion`）の `Debug.Cells` を使う（`Classify` のあとに `Predict` を呼ぶと駒種の走査がもう 1 回走る）
+  `Recognize`（`WithRegion`）の `Debug.Cells` を使う（`Classify` のあとに `Predict` を呼ぶと駒種の走査がもう 1 回走る）。
+  一部のマスだけなら `ReadCells`。**マスの読み方は `readCell` の 1 か所**で、81 マスでも指定マスでも同じ答えにする
+  （`ClassifyCellFor` は盤ごとの空判定の境目を使わないので、81 マスの読みと食い違う。2026-12-06 に 252 局面で
+  空/先手/後手 25 マス・駒 15 マス）
 - 向きは回転照合が主で、分類器（幅プロファイル）は照合できないときの控え。足し合わせない
 - 駒種は最近傍 1 件（k=1）。クラスの偏りを補正しない
 - **確信度（`pieceConf`）の尺度は ikkyoku がマスごとの費用に使っている。** 変えるなら ikkyoku 側も直す
@@ -353,6 +364,8 @@ SFEN 文字列を生成 → ValidatePieces で駒数検証
 | パッケージ分割の方針 | [`_docs/library-api.md`](_docs/library-api.md) |
 | 先後の割り当ては「手前が先手」で固定（規約） | [`_docs/library-api.md`](_docs/library-api.md) |
 | 公開 API（`suteme.go`） | [`_docs/library-api.md`](_docs/library-api.md) |
+| 指定したマスだけを読む（`ReadCells`） | [`_docs/library-api.md`](_docs/library-api.md) |
+| ikkyoku の書き換え（2026-12-06 に公開 API から外した名前） | [`_docs/library-api.md`](_docs/library-api.md) |
 | 認識オプション（`option.go` / `result.go`） | [`_docs/library-api.md`](_docs/library-api.md) |
 | 認識過程の観測（`debug.go` / `Result.Debug`） | [`_docs/library-api.md`](_docs/library-api.md) |
 | ラベリング・学習用 Web サーバ（`training/server.go` + `_cmd/suteme-training/`） | [`_docs/training-server.md`](_docs/training-server.md) |

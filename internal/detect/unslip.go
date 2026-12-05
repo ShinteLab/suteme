@@ -13,11 +13,9 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/ShinteLab/suteme/internal/region"
-
-	"github.com/ShinteLab/suteme/internal/imaging"
-
 	"github.com/ShinteLab/suteme/internal/fileio"
+	"github.com/ShinteLab/suteme/internal/imaging"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // 盤の縁の帯を見て「1マス滑っているか」を決める（`StripJudge`）。
@@ -155,9 +153,9 @@ func (j *StripJudge) Path() string {
 	return j.path
 }
 
-// BoardScore は帯が盤の縁である度合いを 0.0-1.0 で返す。
+// boardScore は帯が盤の縁である度合いを 0.0-1.0 で返す。
 // 距離の逆数で重み付けした k 近傍の投票。
-func (j *StripJudge) BoardScore(in []float64) float64 {
+func (j *StripJudge) boardScore(in []float64) float64 {
 	if j == nil || len(in) != stripSize {
 		return 0
 	}
@@ -290,7 +288,7 @@ func unslipByJudge(img image.Image, br *region.BoardRegion, j *StripJudge) *regi
 		if lost == nil || gain == nil {
 			continue
 		}
-		if d := j.BoardScore(gain) - j.BoardScore(lost); d > bestGain {
+		if d := j.boardScore(gain) - j.boardScore(lost); d > bestGain {
 			bestGain = d
 			best = region.BoardRegionFromRect(moved.Min.X, moved.Min.Y, moved.Max.X, moved.Max.Y)
 		}
