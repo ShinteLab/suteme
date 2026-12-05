@@ -55,11 +55,6 @@ func SetStripJudge(j *StripJudge) {
 	detect.SetStripJudge(j)
 }
 
-// SnapToGrid は外枠を**格子線そのもの**へサブピクセルで合わせ直す。
-func SnapToGrid(img image.Image, br *BoardRegion) *BoardRegion {
-	return detect.SnapToGrid(img, br)
-}
-
 // StripInput は帯（9マス分の細長い矩形）を判定器の入力ベクトルにする。
 // vertical は「列の帯」＝縦長のとき true。転置して向きを揃える。
 func StripInput(img image.Image, r image.Rectangle, vertical bool) []float64 {

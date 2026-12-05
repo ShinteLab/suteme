@@ -46,6 +46,9 @@ import (
 
 	"github.com/ShinteLab/core/sfen"
 	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/detect"
+	"github.com/ShinteLab/suteme/internal/recognize"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 const (
@@ -252,7 +255,7 @@ func boardGrid(s string) (*[9][9]string, error) {
 	var g [9][9]string
 	for r := range g {
 		for c := range g[r] {
-			g[r][c] = suteme.EmptyLabel
+			g[r][c] = recognize.EmptyLabel
 		}
 	}
 	fields := strings.Fields(s)
@@ -289,8 +292,8 @@ func gradeBoard(want, got *[9][9]string) EvalMetrics {
 			if w == g {
 				m.OK++
 			}
-			if w == suteme.EmptyLabel {
-				if g != suteme.EmptyLabel {
+			if w == recognize.EmptyLabel {
+				if g != recognize.EmptyLabel {
 					m.EmptyAsPiece++
 				}
 				continue
@@ -299,7 +302,7 @@ func gradeBoard(want, got *[9][9]string) EvalMetrics {
 			switch {
 			case w == g:
 				m.PieceOK++
-			case g == suteme.EmptyLabel:
+			case g == recognize.EmptyLabel:
 				m.PieceAsEmpty++
 			case strings.HasPrefix(w, "-") != strings.HasPrefix(g, "-"):
 				m.OrientFlip++
@@ -322,7 +325,7 @@ func missedBoard(want *[9][9]string) EvalMetrics {
 	m := EvalMetrics{Boards: 1, NoBoard: 1, Cells: 81}
 	for r := 0; r < 9; r++ {
 		for c := 0; c < 9; c++ {
-			if want[r][c] != suteme.EmptyLabel {
+			if want[r][c] != recognize.EmptyLabel {
 				m.PieceCells++
 			}
 		}
@@ -332,7 +335,7 @@ func missedBoard(want *[9][9]string) EvalMetrics {
 
 // recognizeGrid は指定の推論器・オプションで認識してマスのラベルに展開する。
 // 盤面を検出できなければ (nil, debug, err) を返す。
-func recognizeGrid(img image.Image, p suteme.Predictor, opts ...suteme.Option) (*[9][9]string, *suteme.Debug, error) {
+func recognizeGrid(img image.Image, p recognize.Predictor, opts ...suteme.Option) (*[9][9]string, *suteme.Debug, error) {
 	r, err := suteme.Recognize(img, append(opts, suteme.WithPredictor(p))...)
 	if r == nil {
 		return nil, nil, err
@@ -381,7 +384,7 @@ func loadEvalTarget(e HistoryEntry) (*evalTarget, error) {
 		return nil, fmt.Errorf("SFEN の解析に失敗しました")
 	}
 	b := e.BoardBounds
-	snap := suteme.SnapToGrid(img, suteme.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2)).Bounds
+	snap := detect.SnapToGrid(img, region.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2)).Bounds
 	return &evalTarget{entry: e, img: img, want: want, rect: *b, snap: snap}, nil
 }
 
@@ -423,8 +426,8 @@ func gradeDetect(r image.Rectangle, src suteme.RegionSource, conf float64, found
 //	                     同じ見た目の別局面は学習データに残るので**高く出る**
 //	見た目ホールドアウト … key = 見た目の名前。その盤を丸ごと外す＝**初めて見る盤**。
 //	                     「どんな盤でも読む」という目標に対する実力はこちら
-func holdoutPredictors(entries []HistoryEntry, keyOf func(HistoryEntry) string) map[string]*suteme.KNN {
-	byKey := map[string][]suteme.TrainingSample{}
+func holdoutPredictors(entries []HistoryEntry, keyOf func(HistoryEntry) string) map[string]*recognize.KNN {
+	byKey := map[string][]recognize.TrainingSample{}
 	keys := map[string]bool{}
 	for _, e := range entries {
 		if !e.IsVerified() {
@@ -442,15 +445,15 @@ func holdoutPredictors(entries []HistoryEntry, keyOf func(HistoryEntry) string) 
 		byKey[k] = append(byKey[k], s...)
 		keys[k] = true
 	}
-	out := make(map[string]*suteme.KNN, len(keys))
+	out := make(map[string]*recognize.KNN, len(keys))
 	for k := range keys {
-		var train []suteme.TrainingSample
+		var train []recognize.TrainingSample
 		for other, s := range byKey {
 			if other != k {
 				train = append(train, s...)
 			}
 		}
-		if kn := suteme.NewKNN(MergeSamples(train)); kn != nil {
+		if kn := recognize.NewKNN(MergeSamples(train)); kn != nil {
 			out[k] = kn
 		}
 	}
@@ -481,7 +484,7 @@ func runEvaluation(ids []string, label string, holdout bool) (*EvalRun, error) {
 		DataFile:  dataFile,
 		Holdout:   holdout,
 	}
-	if d, ok := p.(suteme.DebugPredictor); ok {
+	if d, ok := p.(recognize.DebugPredictor); ok {
 		run.Engine = d.Debug().Kind
 	}
 	modelLock.RLock()
@@ -508,7 +511,7 @@ func runEvaluation(ids []string, label string, holdout bool) (*EvalRun, error) {
 		return nil, fmt.Errorf("評価できる局面がありません（画像・正解 SFEN・盤面座標が揃っている必要があります）")
 	}
 
-	var holdoutKNN, lookKNN map[string]*suteme.KNN
+	var holdoutKNN, lookKNN map[string]*recognize.KNN
 	var grouping *LookGrouping
 	if holdout {
 		logger().Info("evaluate: leave-one-out 用の学習データを作成中", "boards", len(h.Entries))
@@ -557,9 +560,9 @@ func runEvaluation(ids []string, label string, holdout bool) (*EvalRun, error) {
 		} else {
 			// 棄却された候補の位置と信頼度も残す。次の版で拾えるように
 			// なったかを追えるようにするため（0/81 という結果だけでは分からない）
-			if br := suteme.DetectBoard(t.img); br != nil {
+			if br := detect.DetectBoard(t.img); br != nil {
 				res.Detect = gradeDetect(br.Bounds, suteme.RegionFromDetect,
-					suteme.ValidateBoard(t.img, br), false, t.entry.BoardBounds)
+					detect.ValidateBoard(t.img, br), false, t.entry.BoardBounds)
 			}
 			res.Auto = missedBoard(t.want)
 		}

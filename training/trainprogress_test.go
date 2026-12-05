@@ -10,7 +10,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/recognize"
 	"github.com/goml/gobrain"
 )
 
@@ -55,9 +55,9 @@ func TestGobrainTrainEpochwiseMatches(t *testing.T) {
 }
 
 // samplesFromEntriesSequential は並列にする前の作り方（1 局面ずつ順に）
-func samplesFromEntriesSequential(ids []string, byID map[string]HistoryEntry) ([]entryResult, []suteme.TrainingSample) {
+func samplesFromEntriesSequential(ids []string, byID map[string]HistoryEntry) ([]entryResult, []recognize.TrainingSample) {
 	results := make([]entryResult, 0, len(ids))
-	var fresh []suteme.TrainingSample
+	var fresh []recognize.TrainingSample
 	for _, id := range ids {
 		e, ok := byID[id]
 		if !ok {

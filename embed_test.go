@@ -2,6 +2,7 @@ package suteme
 
 import (
 	"bytes"
+	"github.com/ShinteLab/suteme/internal/recognize"
 	"image"
 	"os"
 	"path/filepath"
@@ -13,7 +14,7 @@ import (
 func makeSamples(n int) []TrainingSample {
 	out := make([]TrainingSample, 0, n)
 	for i := 0; i < n; i++ {
-		in := make([]float64, InputSize)
+		in := make([]float64, recognize.InputSize)
 		for j := range in {
 			in[j] = float64((i*7+j)%251) / 251
 		}
@@ -50,7 +51,7 @@ func TestPredictorFromBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kn, ok := p.(*KNN)
+	kn, ok := p.(*recognize.KNN)
 	if !ok {
 		t.Fatalf("k-NN のはずが %T", p)
 	}
@@ -76,7 +77,7 @@ func TestPredictorFromDetectsNN(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := p.(*Model); !ok {
+	if _, ok := p.(*recognize.Model); !ok {
 		t.Fatalf("NN のはずが %T", p)
 	}
 	if d := p.(DebugPredictor).Debug(); d.Kind != "nn" || d.Source != "embed:nn" {
@@ -177,7 +178,7 @@ func TestLoadPredictorMatchesEmbedded(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a, b := fromFile.(*KNN), fromBytes.(*KNN)
+	a, b := fromFile.(*recognize.KNN), fromBytes.(*recognize.KNN)
 	if a.Len() != b.Len() {
 		t.Fatalf("件数が違う: %d vs %d", a.Len(), b.Len())
 	}

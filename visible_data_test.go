@@ -3,6 +3,7 @@ package suteme
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/ShinteLab/suteme/internal/detect"
 	"image"
 	_ "image/png"
 	"math"
@@ -39,7 +40,7 @@ func TestHiddenCellsCleanBoards(t *testing.T) {
 		if e.Bounds.X2 == 0 {
 			return r
 		}
-		br := SnapToGrid(img, BoardRegionFromRect(e.Bounds.X1, e.Bounds.Y1, e.Bounds.X2, e.Bounds.Y2))
+		br := detect.SnapToGrid(img, BoardRegionFromRect(e.Bounds.X1, e.Bounds.Y1, e.Bounds.X2, e.Bounds.Y2))
 		h := HiddenCells(img, br)
 		for row := 0; row < 9; row++ {
 			for col := 0; col < 9; col++ {

@@ -5,19 +5,19 @@ import (
 	"os"
 	"testing"
 
-	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/recognize"
 )
 
 // testSamples はダミーの学習サンプルを作る（中身は問わない。件数だけが要る）
-func testSamples(n int) []suteme.TrainingSample {
+func testSamples(n int) []recognize.TrainingSample {
 	rng := rand.New(rand.NewSource(1))
-	samples := make([]suteme.TrainingSample, n)
+	samples := make([]recognize.TrainingSample, n)
 	for i := range samples {
-		in := make([]float64, suteme.InputSize)
+		in := make([]float64, recognize.InputSize)
 		for j := range in {
 			in[j] = rng.NormFloat64()
 		}
-		samples[i] = suteme.TrainingSample{Input: in, Label: i % suteme.NumClasses}
+		samples[i] = recognize.TrainingSample{Input: in, Label: i % recognize.NumClasses}
 	}
 	return samples
 }

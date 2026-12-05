@@ -10,7 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/recognize"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // TestVarietyVsThickness は「未知の盤に効くのはどちらか」を測る（調査用）。
@@ -37,9 +38,9 @@ func TestVarietyVsThickness(t *testing.T) {
 		id      string
 		look    string
 		img     image.Image
-		br      *suteme.BoardRegion
+		br      *region.BoardRegion
 		want    *[9][9]string
-		samples []suteme.TrainingSample
+		samples []recognize.TrainingSample
 	}
 	var boards []board
 	for _, e := range h.Entries {
@@ -66,7 +67,7 @@ func TestVarietyVsThickness(t *testing.T) {
 		b := e.BoardBounds
 		boards = append(boards, board{
 			id: e.ID, look: e.Look, img: img,
-			br:      suteme.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2),
+			br:      region.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2),
 			want:    want,
 			samples: MergeSamples(s),
 		})
@@ -83,17 +84,17 @@ func TestVarietyVsThickness(t *testing.T) {
 	t.Logf("判定済み %d 局面 / %d 通りの見た目", len(boards), len(looks))
 
 	read := func(target int, train []int) (ok, total int) {
-		var samples []suteme.TrainingSample
+		var samples []recognize.TrainingSample
 		for _, i := range train {
 			samples = append(samples, boards[i].samples...)
 		}
-		kn := suteme.NewKNN(samples)
+		kn := recognize.NewKNN(samples)
 		if kn == nil {
 			return 0, 0
 		}
 		tb := &boards[target]
-		bc := suteme.BoardColor(tb.img, tb.br)
-		bo := suteme.NewBoardOrient(tb.img, tb.br, bc)
+		bc := region.BoardColor(tb.img, tb.br)
+		bo := recognize.NewBoardOrient(tb.img, tb.br, bc)
 		for r := 0; r < 9; r++ {
 			for c := 0; c < 9; c++ {
 				cell := tb.br.ExtractCell(tb.img, r, c)

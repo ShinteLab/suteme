@@ -49,7 +49,7 @@ func TestEmptiedPiecesRead(t *testing.T) {
 	if err != nil {
 		t.Skipf("学習データが無いのでスキップ（%v）", err)
 	}
-	kn, _ := p.(*KNN)
+	kn, _ := p.(*recognize.KNN)
 	for _, c := range cases {
 		img := loadEmptiedImage(t, dir, c.File)
 		if img == nil {
@@ -93,7 +93,7 @@ func TestEmptiedPiecesRead(t *testing.T) {
 }
 
 // emptiedDistances は調査用に照合の距離を文字列にする（EmptyDistNorm で正規化）。
-func emptiedDistances(kn *KNN, img image.Image, r *Result, row, col int) string {
+func emptiedDistances(kn *recognize.KNN, img image.Image, r *Result, row, col int) string {
 	if kn == nil {
 		return ""
 	}
@@ -104,7 +104,7 @@ func emptiedDistances(kn *KNN, img image.Image, r *Result, row, col int) string 
 	}
 	up := kn.PieceDistance(cell) / recognize.EmptyDistNorm
 	down := kn.PieceDistance(Rotate180(cell)) / recognize.EmptyDistNorm
-	full := [2][]float64{CellToInputFull(cell), CellToInputFull(Rotate180(cell))}
+	full := [2][]float64{recognize.CellToInputFull(cell), recognize.CellToInputFull(Rotate180(cell))}
 	best := recognize.NearestEmpty(kn, full)
 	return "piece(up/down)=" + ftoa(up) + "/" + ftoa(down) + " empty=" + ftoa(best/recognize.EmptyDistNorm)
 }
