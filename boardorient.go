@@ -4,6 +4,10 @@ import (
 	"image"
 	"math"
 
+	"github.com/ShinteLab/suteme/internal/classify"
+
+	"github.com/ShinteLab/suteme/internal/region"
+
 	"github.com/ShinteLab/suteme/internal/imaging"
 )
 
@@ -19,23 +23,23 @@ type BoardOrient struct {
 }
 
 // NewBoardOrient は盤ごとの空判定の境目を求める。
-func NewBoardOrient(img image.Image, br *BoardRegion, boardColor uint8) *BoardOrient {
+func NewBoardOrient(img image.Image, br *region.BoardRegion, boardColor uint8) *BoardOrient {
 	if img == nil || br == nil {
-		return &BoardOrient{emptyMax: emptyCoverMax}
+		return &BoardOrient{emptyMax: classify.EmptyCoverMax}
 	}
-	return &BoardOrient{emptyMax: BoardEmptyCover(img, br, boardColor)}
+	return &BoardOrient{emptyMax: classify.BoardEmptyCover(img, br, boardColor)}
 }
 
 // Classify はマスを 空/先手/後手 に分類する。
 // byMatch は向きを回転照合で決めたかどうか（観測用。`CellDebug.OrientBy`）。
-func (bo *BoardOrient) Classify(cell image.Image, boardColor uint8, m Predictor) (cat CellCategory, byMatch bool) {
+func (bo *BoardOrient) Classify(cell image.Image, boardColor uint8, m Predictor) (cat classify.CellCategory, byMatch bool) {
 	c := classifyCellInfo(cell, boardColor, bo.emptyMax, m)
 	return c.cat, c.byMatch
 }
 
 // ClassifyAt は (row, col) のマスを 空/先手/後手 に分類する。cell はそのマスを
 // `ExtractCell` で切り出したもの。`Classify` と同じ（マスの位置は使っていない）。
-func (bo *BoardOrient) ClassifyAt(row, col int, cell image.Image, boardColor uint8, m Predictor) (cat CellCategory, byMatch bool) {
+func (bo *BoardOrient) ClassifyAt(row, col int, cell image.Image, boardColor uint8, m Predictor) (cat classify.CellCategory, byMatch bool) {
 	return bo.Classify(cell, boardColor, m)
 }
 
@@ -51,8 +55,8 @@ func (bo *BoardOrient) EmptyMax() float64 { return bo.emptyMax }
 //
 // 盤全体を扱えるなら `NewBoardOrient` のほうが精度が高い
 // （空判定の境目を盤ごとに引き直せる）。
-func ClassifyCellFor(cell image.Image, boardColor uint8, m Predictor) (cat CellCategory, byMatch bool) {
-	c := classifyCellInfo(cell, boardColor, emptyCoverMax, m)
+func ClassifyCellFor(cell image.Image, boardColor uint8, m Predictor) (cat classify.CellCategory, byMatch bool) {
+	c := classifyCellInfo(cell, boardColor, classify.EmptyCoverMax, m)
 	return c.cat, c.byMatch
 }
 
@@ -100,15 +104,15 @@ func ClassifyCellFor(cell image.Image, boardColor uint8, m Predictor) (cat CellC
 //
 // **分類器が空と言ったマスも、条件を満たせば照合で駒に戻す**（`overturnEmpty`）。
 func classifyCellInfo(cell image.Image, boardColor uint8, emptyMax float64, m Predictor) cellClass {
-	cat, _, cover := classifyCellCover(cell, boardColor, emptyMax)
+	cat, _, cover := classify.ClassifyCellCover(cell, boardColor, emptyMax)
 	res := cellClass{cat: cat, cover: cover}
-	if cat == CellEmpty {
+	if cat == classify.CellEmpty {
 		return overturnEmpty(cell, res, emptyMax, m)
 	}
 	// k-NN なら向きと駒種を一度に求める（`KNN.matchPiece`。答えは下の経路 + `Predict` と同じ）
 	if kn, isKNN := m.(*KNN); isKNN && kn != nil && len(kn.pieces) > 0 {
 		rot := imaging.Rotate180(cell)
-		down, top := kn.matchPiece(cell, rot, cat == CellPieceDown)
+		down, top := kn.matchPiece(cell, rot, cat == classify.CellPieceDown)
 		return res.matched(kn, cell, rot, down, top)
 	}
 	om, ok := m.(OrientationMatcher)
@@ -127,16 +131,16 @@ func classifyCellInfo(cell image.Image, boardColor uint8, emptyMax float64, m Pr
 	}
 	res.byMatch = true
 	if up <= down {
-		res.cat = CellPieceUp
+		res.cat = classify.CellPieceUp
 	} else {
-		res.cat = CellPieceDown
+		res.cat = classify.CellPieceDown
 	}
 	return res
 }
 
 // cellClass は `classifyCellInfo` の結果。
 type cellClass struct {
-	cat        CellCategory
+	cat        classify.CellCategory
 	byMatch    bool    // 向きを回転照合で決めた
 	cover      float64 // 一次マスクの被覆率（観測用。`CellDebug.Cover`）
 	overturned bool    // 分類器の「空」を照合で駒に戻した（`CellDebug.PieceBy`）
@@ -149,10 +153,10 @@ type cellClass struct {
 
 // matched は `KNN.matchPiece` の結果を書き込む（向き・駒種・確信度）。
 func (res cellClass) matched(kn *KNN, cell, rot image.Image, down bool, top nearestTwo) cellClass {
-	res.byMatch, res.cat = true, CellPieceUp
+	res.byMatch, res.cat = true, classify.CellPieceUp
 	ncell, other := cell, rot
 	if down {
-		res.cat = CellPieceDown
+		res.cat = classify.CellPieceDown
 		ncell, other = rot, cell
 	}
 	res.predicted = true
@@ -163,7 +167,7 @@ func (res cellClass) matched(kn *KNN, cell, rot image.Image, down bool, top near
 const (
 	// overturnCoverFrac は「分類器が空と言ったマスを照合に回す」被覆率の下限
 	// （その盤の境目 `emptyMax` に対する割合）。被覆率を測れなかったマス
-	// （`coverUnmeasured`）も回す。
+	// （`CoverUnmeasured`）も回す。
 	overturnCoverFrac = 0.7
 	// overturnPieceMax は空を駒に戻す駒サンプルへの最近傍距離の上限
 	// （`emptyDistNorm` で正規化）。駒サンプルからも遠いマスは、分類器の「空」を残す。
@@ -209,7 +213,7 @@ func overturnEmpty(cell image.Image, res cellClass, emptyMax float64, m Predicto
 	if !ok || kn == nil {
 		return res
 	}
-	if res.cover != coverUnmeasured && res.cover < emptyMax*overturnCoverFrac {
+	if res.cover != classify.CoverUnmeasured && res.cover < emptyMax*overturnCoverFrac {
 		return res
 	}
 	if len(kn.pieces) == 0 {
@@ -230,6 +234,6 @@ func overturnEmpty(cell image.Image, res cellClass, emptyMax float64, m Predicto
 // Detail は盤ごとの空判定の境目を使った `ClassifyCellDetail`。
 // 分類器だけの判定（空/先手/後手 と向きの確信度）が要る呼び出し側のためのもので、
 // 認識そのものは `Classify` を通すこと。
-func (bo *BoardOrient) Detail(cell image.Image, boardColor uint8) (CellCategory, float64) {
-	return classifyCellDetail(cell, boardColor, bo.emptyMax)
+func (bo *BoardOrient) Detail(cell image.Image, boardColor uint8) (classify.CellCategory, float64) {
+	return classify.ClassifyCellDetailMax(cell, boardColor, bo.emptyMax)
 }

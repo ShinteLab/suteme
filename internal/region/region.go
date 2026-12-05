@@ -1,4 +1,4 @@
-package suteme
+package region
 
 import (
 	"image"
@@ -35,10 +35,10 @@ func BoardRegionFromRect(x1, y1, x2, y2 int) *BoardRegion {
 	return br
 }
 
-// cellPadding はセル抽出時に各辺に加える余白の割合（0.15 = 15%）
-const cellPadding = 0.15
+// CellPadding はセル抽出時に各辺に加える余白の割合（0.15 = 15%）
+const CellPadding = 0.15
 
-// ExtractCell はマス画像を切り出す。cellPadding 分だけ外側まで含めるが、
+// ExtractCell はマス画像を切り出す。CellPadding 分だけ外側まで含めるが、
 // **盤の外枠より外へは出さない。**
 //
 // 余白を含めるのは `cellBoardColor`（マス画像の中央値＝局所地色）のためで、
@@ -72,7 +72,7 @@ func (br *BoardRegion) extractCell(src image.Image, row, col int, clip bool) ima
 }
 
 func (br *BoardRegion) extractCellAt(src image.Image, cell image.Rectangle, clip bool) image.Image {
-	pad := int(float64(cell.Dx()) * cellPadding)
+	pad := int(float64(cell.Dx()) * CellPadding)
 	expanded := image.Rect(
 		cell.Min.X-pad, cell.Min.Y-pad,
 		cell.Max.X+pad, cell.Max.Y+pad,

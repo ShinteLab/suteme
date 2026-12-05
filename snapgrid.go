@@ -4,6 +4,8 @@ import (
 	"image"
 	"math"
 
+	"github.com/ShinteLab/suteme/internal/region"
+
 	"github.com/ShinteLab/suteme/internal/imaging"
 )
 
@@ -70,7 +72,7 @@ const gridSnapMaxPitch = 0.06
 // 検証せずそのまま使う（_docs/library-api.md「公開 API」）という約束があり、
 // 学習データもその座標で作られているので、認識側だけ黙って動かすと
 // 学習と推論で切り出しが食い違う。
-func SnapToGrid(img image.Image, br *BoardRegion) *BoardRegion {
+func SnapToGrid(img image.Image, br *region.BoardRegion) *region.BoardRegion {
 	if br == nil {
 		return nil
 	}
@@ -105,7 +107,7 @@ func withinPitch(a, b image.Rectangle, frac float64) bool {
 	return dw <= frac && dh <= frac
 }
 
-func snapOnce(img image.Image, br *BoardRegion) *BoardRegion {
+func snapOnce(img image.Image, br *region.BoardRegion) *region.BoardRegion {
 	spanX := float64(br.Bounds.Dx()) / 9
 	spanY := float64(br.Bounds.Dy()) / 9
 	if spanX < 6 || spanY < 6 {
@@ -142,7 +144,7 @@ func snapOnce(img image.Image, br *BoardRegion) *BoardRegion {
 		return br
 	}
 
-	snapped := BoardRegionFromRect(
+	snapped := region.BoardRegionFromRect(
 		int(math.Round(ox)), int(math.Round(oy)),
 		int(math.Round(ox+sx*9)), int(math.Round(oy+sy*9)),
 	)

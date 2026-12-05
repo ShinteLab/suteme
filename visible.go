@@ -5,6 +5,8 @@ import (
 	"image/draw"
 	"math"
 	"sort"
+
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // 「このマスは見えない」の判定。
@@ -64,7 +66,7 @@ type lineProber struct {
 	solid  *image.Gray // 太い暗い塊（髪など）。0 以外 = 塊の中
 }
 
-func newLineProber(g *image.Gray, br *BoardRegion) *lineProber {
+func newLineProber(g *image.Gray, br *region.BoardRegion) *lineProber {
 	p := &lineProber{g: g}
 	for i := 0; i < 9; i++ {
 		p.xs[i] = br.Cells[0][i].Min.X
@@ -260,7 +262,7 @@ func (p *lineProber) intersectionArms(i, j int, th float64) [4]float64 {
 
 // intersectionSeen は 10x10 の交点それぞれについて、最もよく見えている腕の割合を返す
 // （添字は [横線][縦線]。腕が 1 本も測れなければ -1）。
-func intersectionSeen(img image.Image, br *BoardRegion, boardColor uint8) [10][10]float64 {
+func intersectionSeen(img image.Image, br *region.BoardRegion, boardColor uint8) [10][10]float64 {
 	// 盤の外枠から 1 マス外までを灰色にする（画像全体は要らない）
 	pad := image.Pt(int(math.Ceil(float64(br.Bounds.Dx())/9)), int(math.Ceil(float64(br.Bounds.Dy())/9)))
 	rect := image.Rectangle{br.Bounds.Min.Sub(pad), br.Bounds.Max.Add(pad)}.Intersect(img.Bounds())
@@ -285,7 +287,7 @@ func intersectionSeen(img image.Image, br *BoardRegion, boardColor uint8) [10][1
 }
 
 // hiddenCells は 81マスそれぞれが「見えない」（4 隅のどれかの交点が隠れている）かを返す。
-func hiddenCells(img image.Image, br *BoardRegion, boardColor uint8) [9][9]bool {
+func hiddenCells(img image.Image, br *region.BoardRegion, boardColor uint8) [9][9]bool {
 	seen := intersectionSeen(img, br, boardColor)
 	var hid [10][10]bool
 	for j := 0; j < 10; j++ {
@@ -309,8 +311,8 @@ func hiddenCells(img image.Image, br *BoardRegion, boardColor uint8) [9][9]bool 
 
 // HiddenCells は 81マスそれぞれが「見えない」（手や頭などが被っている）かを返す。
 // 添字は [段][筋の左から]（[0][0] が 9一）。`Recognize` の `Debug.Cells[].Hidden` と同じもの。
-func HiddenCells(img image.Image, br *BoardRegion) [9][9]bool {
-	return hiddenCells(img, br, BoardColor(img, br))
+func HiddenCells(img image.Image, br *region.BoardRegion) [9][9]bool {
+	return hiddenCells(img, br, region.BoardColor(img, br))
 }
 
 // occludedCells は「罫線はあるのに、途中を何かが覆っている」マスを返す。
@@ -319,7 +321,7 @@ func HiddenCells(img image.Image, br *BoardRegion) [9][9]bool {
 // 盤の外を含むと、その辺の罫線は丸ごと見えない（隠れているのではなく無い）。
 // 線ごとに、測れる交点の半分以上で見えていれば「その線はある」とみなし、
 // ある線どうしの交点が隠れているときだけ遮られているとする。
-func occludedCells(img image.Image, br *BoardRegion, boardColor uint8) [9][9]bool {
+func occludedCells(img image.Image, br *region.BoardRegion, boardColor uint8) [9][9]bool {
 	seen := intersectionSeen(img, br, boardColor)
 	var hid, ok [10][10]bool // ok = 測れて見えている
 	for j := 0; j < 10; j++ {

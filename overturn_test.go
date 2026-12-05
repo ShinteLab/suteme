@@ -1,6 +1,10 @@
 package suteme
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/ShinteLab/suteme/internal/classify"
+)
 
 // 分類器が空と言ったマスを、駒サンプルとの照合で駒に戻す条件（`overturnEmpty`）。
 //
@@ -10,7 +14,7 @@ func TestOverturnEmpty(t *testing.T) {
 	img := makeBoardImage([]testPiece{{row: 2, col: 3, gote: true}})
 	br := BoardRegionFromRect(0, 0, testCell*9, testCell*9)
 	cell := br.ExtractCell(img, 2, 3)
-	_, _, cover := classifyCellCover(cell, testBoardV, emptyCoverMax)
+	_, _, cover := classify.ClassifyCellCover(cell, testBoardV, classify.EmptyCoverMax)
 	if cover <= 0 {
 		t.Fatalf("合成の駒の被覆率が測れない: %v", cover)
 	}
@@ -52,7 +56,7 @@ func TestOverturnEmpty(t *testing.T) {
 	}
 }
 
-// 被覆率を測れなかったマス（`coverUnmeasured`）も照合に回すこと。
+// 被覆率を測れなかったマス（`CoverUnmeasured`）も照合に回すこと。
 // ゲーム画面の直前の手の色付けのように、マス全体が盤の地色と違うと
 // 全列がグリッド線として落ちてマスクが作れない。
 func TestOverturnEmptyUnmeasured(t *testing.T) {
@@ -61,11 +65,11 @@ func TestOverturnEmptyUnmeasured(t *testing.T) {
 	cell := br.ExtractCell(img, 4, 4)
 	kn := NewKNN([]TrainingSample{{Input: CellToInput(cell), Label: LabelToClass("P")}})
 
-	res := overturnEmpty(cell, cellClass{cat: CellEmpty, cover: coverUnmeasured}, emptyCoverMax, kn)
+	res := overturnEmpty(cell, cellClass{cat: CellEmpty, cover: classify.CoverUnmeasured}, classify.EmptyCoverMax, kn)
 	if res.cat != CellPieceUp || !res.overturned {
 		t.Errorf("被覆率を測れないマスを照合に回していない: cat=%v overturned=%v", res.cat, res.overturned)
 	}
-	res = overturnEmpty(cell, cellClass{cat: CellEmpty, cover: 0}, emptyCoverMax, kn)
+	res = overturnEmpty(cell, cellClass{cat: CellEmpty, cover: 0}, classify.EmptyCoverMax, kn)
 	if res.cat != CellEmpty {
 		t.Errorf("被覆率 0 のマスを照合に回した: cat=%v", res.cat)
 	}

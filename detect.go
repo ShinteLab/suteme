@@ -5,6 +5,8 @@ import (
 	"math"
 	"sort"
 
+	"github.com/ShinteLab/suteme/internal/region"
+
 	"github.com/ShinteLab/suteme/internal/imaging"
 )
 
@@ -30,7 +32,7 @@ const segSkipConfidence = 0.9
 // 盤外の罫線に負ける。候補は ValidateBoard が最も高いものを採り、
 // **同点なら「別々の ROI から同じ窓が出た数」（票）が多いほう**を採り、
 // それも同じなら先に見つけたものを残す（`candidateSet`）。
-func DetectBoard(img image.Image) *BoardRegion {
+func DetectBoard(img image.Image) *region.BoardRegion {
 	// 候補の検証・微調整が読む輝度を、画像全体ぶん先に作っておく（grayplane.go）
 	planed := imaging.WithGrayPlane(img, img.Bounds())
 	var gray *image.Gray
@@ -58,7 +60,7 @@ func DetectBoard(img image.Image) *BoardRegion {
 	// 逐次に足した場合と同じ候補集合になる）
 	rois := boardROIs(blurred)
 	type refined struct {
-		br   *BoardRegion
+		br   *region.BoardRegion
 		conf float64
 	}
 	res := make([]refined, len(rois))
@@ -101,7 +103,7 @@ func DetectBoard(img image.Image) *BoardRegion {
 //
 // **4 は必ず最後**。1〜3 が「どのマス目に乗るか」を決め、4 はその窓を
 // 動かさずに数px の位置だけを整える（探索は ±0.2マスなので 1マス動かせない）。
-func finishRegion(img image.Image, br *BoardRegion) *BoardRegion {
+func finishRegion(img image.Image, br *region.BoardRegion) *region.BoardRegion {
 	return SnapToGrid(img, unslipByJudge(img, snapToOuterFrame(img, unslipRegion(img, br)), defaultStripJudge()))
 }
 
@@ -111,7 +113,7 @@ const candTolCells = 1.0 / 3.0
 
 // candidate は検出候補 1 つと、その窓を出した ROI の数。
 type candidate struct {
-	br    *BoardRegion
+	br    *region.BoardRegion
 	conf  float64
 	votes int
 }
@@ -158,7 +160,7 @@ type candidateSet struct {
 // 高いほうの位置を採っていた。先勝ちにすると、その数px を捨てることになる。
 // 実測でこれをやると `22a8f6e2` `f8ddbeee` `4deb69f4` が 0.00マスから
 // 0.91〜1.27マスへ壊れる。
-func (s *candidateSet) add(br *BoardRegion, conf float64) {
+func (s *candidateSet) add(br *region.BoardRegion, conf float64) {
 	if br == nil {
 		return
 	}
@@ -241,7 +243,7 @@ const snapMargin = 0.3
 // **これで直らない滑りが 2 件残る**（`c611e647` `11f95abb`）。どちらも
 // 正しい位置のほうが最弱の線が弱い（盤の下端の線が薄い / 盤の上の UI の
 // 罫線が格子線と同じだけ強い）ため、この指標では順位が付かない。
-func snapToOuterFrame(img image.Image, br *BoardRegion) *BoardRegion {
+func snapToOuterFrame(img image.Image, br *region.BoardRegion) *region.BoardRegion {
 	if br == nil {
 		return nil
 	}
@@ -290,7 +292,7 @@ func snapToOuterFrame(img image.Image, br *BoardRegion) *BoardRegion {
 			if !r.In(img.Bounds()) {
 				continue
 			}
-			cand := BoardRegionFromRect(r.Min.X, r.Min.Y, r.Max.X, r.Max.Y)
+			cand := region.BoardRegionFromRect(r.Min.X, r.Min.Y, r.Max.X, r.Max.Y)
 			if !plausibleAspect(cand) {
 				continue
 			}
@@ -336,7 +338,7 @@ func snapToOuterFrame(img image.Image, br *BoardRegion) *BoardRegion {
 // **頭や手が盤に被っている画像では、遮られたマスを外して比べ直す**
 // （`occludedConfidence`）。戻した窓のほうが遮られたマスを多く含み、
 // 均一性で負けるため。
-func unslipRegion(img image.Image, br *BoardRegion) *BoardRegion {
+func unslipRegion(img image.Image, br *region.BoardRegion) *region.BoardRegion {
 	if br == nil {
 		return nil
 	}
@@ -368,7 +370,7 @@ func unslipRegion(img image.Image, br *BoardRegion) *BoardRegion {
 	if !r.In(b) {
 		return br
 	}
-	cand := BoardRegionFromRect(r.Min.X, r.Min.Y, r.Max.X, r.Max.Y)
+	cand := region.BoardRegionFromRect(r.Min.X, r.Min.Y, r.Max.X, r.Max.Y)
 	if ValidateBoard(img, cand) >= ValidateBoard(img, br) {
 		return cand
 	}
@@ -406,9 +408,9 @@ const occludedTol = 2.0 / 81
 // 合っている前提。戻しただけの窓は 6px ずれていて、外枠を見失う）。
 // 費用は `SnapToGrid` 2 回ぶんだが、通るのは画像からはみ出したときだけ。
 // 戻り値の 2 つ目は格子線に合わせた窓。
-func occludedConfidence(img image.Image, br *BoardRegion) (float64, *BoardRegion) {
+func occludedConfidence(img image.Image, br *region.BoardRegion) (float64, *region.BoardRegion) {
 	s := SnapToGrid(img, br)
-	occ := occludedCells(img, s, BoardColor(img, s))
+	occ := occludedCells(img, s, region.BoardColor(img, s))
 	u := cellUniformitySkip(img, s, &occ)
 	if u == 0 {
 		return 0, s
@@ -427,7 +429,7 @@ func occludedConfidence(img image.Image, br *BoardRegion) (float64, *BoardRegion
 // 探索は投影の上だけで行う（原点 ±半マス・間隔 ±10%）ので、
 // `lineProjections` を 1 回足すだけで済む。
 // **整合度が上がらなければ元の領域を返す**（縦横比が崩れる場合も同様）。
-func refineRegion(img image.Image, br *BoardRegion) (*BoardRegion, float64) {
+func refineRegion(img image.Image, br *region.BoardRegion) (*region.BoardRegion, float64) {
 	base := ValidateBoard(img, br)
 
 	// 探索の余地として上下左右に半マス広げた範囲で投影を取る
@@ -446,7 +448,7 @@ func refineRegion(img image.Image, br *BoardRegion) (*BoardRegion, float64) {
 	oy, sy := refineAxis(row, float64(br.Bounds.Min.Y-b.Min.Y), float64(br.Bounds.Dy())/9)
 	ox, sx := refineAxis(col, float64(br.Bounds.Min.X-b.Min.X), float64(br.Bounds.Dx())/9)
 
-	refined := BoardRegionFromRect(
+	refined := region.BoardRegionFromRect(
 		b.Min.X+int(math.Round(ox)), b.Min.Y+int(math.Round(oy)),
 		b.Min.X+int(math.Round(ox+sx*9)), b.Min.Y+int(math.Round(oy+sy*9)),
 	)
@@ -486,7 +488,7 @@ const aspectTolerance = 0.2
 
 // plausibleAspect は候補のマスが将棋盤の縦横比に近いかを返す。
 // ROI を絞った先で盤以外（UI パネルなど）の格子が拾われたときに落とす
-func plausibleAspect(br *BoardRegion) bool {
+func plausibleAspect(br *region.BoardRegion) bool {
 	if br == nil || br.Bounds.Dx() <= 0 || br.Bounds.Dy() <= 0 {
 		return false
 	}
@@ -495,7 +497,7 @@ func plausibleAspect(br *BoardRegion) bool {
 }
 
 // detectBoardIn は指定範囲の中だけで盤面領域を検出する
-func detectBoardIn(edges *image.Gray, bounds image.Rectangle) *BoardRegion {
+func detectBoardIn(edges *image.Gray, bounds image.Rectangle) *region.BoardRegion {
 	bounds = bounds.Intersect(edges.Bounds())
 	w, h := bounds.Dx(), bounds.Dy()
 	if w < 9*3 || h < 9*3 {
@@ -562,7 +564,7 @@ func detectBoardIn(edges *image.Gray, bounds image.Rectangle) *BoardRegion {
 	// 手動指定（BoardRegionFromRect）と同じ割り方になるので、
 	// 「手動座標なら合うのに検出だと合わない」の切り分けもしやすい。
 	// 実測での改善は誤認識マス 266 → 258（保存済み10局面・810マス）と小さい。
-	return BoardRegionFromRect(
+	return region.BoardRegionFromRect(
 		vPos[0]+bounds.Min.X,
 		hPos[0]+bounds.Min.Y,
 		vPos[9]+bounds.Min.X,

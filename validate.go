@@ -5,6 +5,8 @@ import (
 	"math"
 	"sort"
 
+	"github.com/ShinteLab/suteme/internal/region"
+
 	"github.com/ShinteLab/suteme/internal/imaging"
 )
 
@@ -19,7 +21,7 @@ import (
 // 保存済み 11 局面すべてが誤検出なのに 10 件が 1.00、残り 1 件が 0.94 だった。
 // その結果 detectBoardRegion の「画像全体が盤面」フォールバックが一度も
 // 発動しないという状態になっていた。マス割りの正しさは別に測る必要がある。
-func ValidateBoard(img image.Image, br *BoardRegion) float64 {
+func ValidateBoard(img image.Image, br *region.BoardRegion) float64 {
 	if br == nil {
 		return 0
 	}
@@ -34,7 +36,7 @@ func ValidateBoard(img image.Image, br *BoardRegion) float64 {
 	return validateBoard(img, br)
 }
 
-func validateBoard(img image.Image, br *BoardRegion) float64 {
+func validateBoard(img image.Image, br *region.BoardRegion) float64 {
 	// 均一性と整合度が読む範囲の輝度を 1 回だけ作る（grayplane.go）
 	img = imaging.WithGrayPlane(img, uniformityArea(img, br))
 	u := cellUniformity(img, br)
@@ -50,13 +52,13 @@ func validateBoard(img image.Image, br *BoardRegion) float64 {
 // **マスの範囲は `unclippedCellRect`（盤の外枠より外も含める）を使う。**
 // ここは「この領域が本当に盤か」を測る場所で、領域が間違っている前提で呼ばれる。
 // 外枠で切ると外れた候補も自分の箱の中しか見なくなり、均一に見えてしまう。
-func cellUniformity(img image.Image, br *BoardRegion) float64 {
+func cellUniformity(img image.Image, br *region.BoardRegion) float64 {
 	return cellUniformitySkip(img, br, nil)
 }
 
 // cellUniformitySkip は cellUniformity のうち、skip が立ったマスを数えないもの
 // （割合の分母からも外す）。遮られたマスを外して比べるのに使う（`unslipRegion`）。
-func cellUniformitySkip(img image.Image, br *BoardRegion, skip *[9][9]bool) float64 {
+func cellUniformitySkip(img image.Image, br *region.BoardRegion, skip *[9][9]bool) float64 {
 	medians := make([]uint8, 0, 81)
 	for r := 0; r < 9; r++ {
 		for c := 0; c < 9; c++ {
@@ -108,14 +110,14 @@ func cellUniformitySkip(img image.Image, br *BoardRegion, skip *[9][9]bool) floa
 // 見なくなり、盤の外の畳や UI が写り込んでいても均一に見えてしまう。
 // 実測（`5795bf16`）: クリップした版で測ると、正しい候補（dx=0.00）ではなく
 // 1.01マスずれた候補が信頼度 1.00 で選ばれるようになる。
-func unclippedCellRect(img image.Image, br *BoardRegion, r, c int) image.Rectangle {
+func unclippedCellRect(img image.Image, br *region.BoardRegion, r, c int) image.Rectangle {
 	cell := br.Cells[r][c]
-	pad := int(float64(cell.Dx()) * cellPadding)
+	pad := int(float64(cell.Dx()) * region.CellPadding)
 	return image.Rect(cell.Min.X-pad, cell.Min.Y-pad, cell.Max.X+pad, cell.Max.Y+pad).Intersect(img.Bounds())
 }
 
 // uniformityArea は `ValidateBoard` が読む範囲（81マスの余白込みの切り出しと盤の外枠の和）。
-func uniformityArea(img image.Image, br *BoardRegion) image.Rectangle {
+func uniformityArea(img image.Image, br *region.BoardRegion) image.Rectangle {
 	a := br.Bounds.Intersect(img.Bounds())
 	for r := 0; r < 9; r++ {
 		for c := 0; c < 9; c++ {
@@ -139,7 +141,7 @@ func uniformityArea(img image.Image, br *BoardRegion) image.Rectangle {
 const gridAlignFull = 0.50
 
 // gridConfidence は gridAlignment を 0.0-1.0 に写す
-func gridConfidence(img image.Image, br *BoardRegion) float64 {
+func gridConfidence(img image.Image, br *region.BoardRegion) float64 {
 	a := gridAlignment(img, br) / gridAlignFull
 	if a <= 0 {
 		return 0
@@ -168,7 +170,7 @@ func gridConfidence(img image.Image, br *BoardRegion) float64 {
 // 手動指定の正しい領域でも低く出る。**手動指定はこの値でゲートしていない**
 // （Recognize の WithRegion も /api/setboard も検証せずそのまま使う）ので
 // 実害は「信頼度の表示が低い」ことに留まる。
-func gridAlignment(img image.Image, br *BoardRegion) float64 {
+func gridAlignment(img image.Image, br *region.BoardRegion) float64 {
 	b := br.Bounds.Intersect(img.Bounds())
 	// 1マスが数pxしかない領域では投影に意味が無い
 	if b.Dx() < 9*3 || b.Dy() < 9*3 {

@@ -4,6 +4,8 @@ import (
 	"image"
 	"math"
 
+	"github.com/ShinteLab/suteme/internal/classify"
+
 	"github.com/ShinteLab/suteme/internal/imaging"
 
 	"github.com/ShinteLab/suteme/internal/fileio"
@@ -152,7 +154,7 @@ const pieceCropInset = 15
 // 持つので、合わせないと `MergeSamples` の重複除去が効かなくなる
 // （ファイルから読んだサンプルと、同じマスから作り直したサンプルが食い違う）。
 func CellToInput(cell image.Image) []float64 {
-	in := trimCellPadding(cell.Bounds())
+	in := classify.TrimCellPadding(cell.Bounds())
 	dx, dy := in.Dx()*pieceCropInset/100, in.Dy()*pieceCropInset/100
 	return gradientVector(cropImage(cell, image.Rect(in.Min.X+dx, in.Min.Y+dy, in.Max.X-dx, in.Max.Y-dy)))
 }

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/ShinteLab/suteme/internal/classify"
+
 	"github.com/ShinteLab/suteme/internal/imaging"
 
 	"github.com/ShinteLab/suteme/internal/fileio"
@@ -22,12 +24,12 @@ import (
 // classifyCellSeparate は `classifyCellInfo` + `Predict` を、向きの照合 2 回と
 // 駒種の推論 1 回に分けて書いたもの（まとめる前の実装）。
 func classifyCellSeparate(cell image.Image, boardColor uint8, emptyMax float64, kn *KNN) (cat CellCategory, overturned bool, class int, conf float64) {
-	cat, _, cover := classifyCellCover(cell, boardColor, emptyMax)
+	cat, _, cover := classify.ClassifyCellCover(cell, boardColor, emptyMax)
 	rot := Rotate180(cell)
 	up := kn.PieceDistance(cell)
 	down := kn.PieceDistance(rot)
 	if cat == CellEmpty {
-		if cover != coverUnmeasured && cover < emptyMax*overturnCoverFrac {
+		if cover != classify.CoverUnmeasured && cover < emptyMax*overturnCoverFrac {
 			return CellEmpty, false, -1, 0
 		}
 		pd := math.Min(up, down)
@@ -74,7 +76,7 @@ func TestMatchPieceMatchesSeparate(t *testing.T) {
 		br := BoardRegionFromRect(0, 0, testCell*9, testCell*9)
 		kn := randomKNN(t, img, br, rng)
 		bc := BoardColor(img, br)
-		for _, emptyMax := range []float64{emptyCoverMax, 0.5, 2} {
+		for _, emptyMax := range []float64{classify.EmptyCoverMax, 0.5, 2} {
 			for r := 0; r < 9; r++ {
 				for c := 0; c < 9; c++ {
 					cell := br.ExtractCell(img, r, c)
