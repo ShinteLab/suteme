@@ -64,10 +64,10 @@ const (
 	// 0.12 でも同等だが、木目の盤の駒の下限が 0.130 なので余裕が 1 割も無い。
 	// 空マス側は 0.10 まで上げても 1 件しか増えないので、下限から離せる 0.10 を採る。
 	EmptyCoverMax = 0.10
-	// emptyCoverGap / EmptyCoverHigh は盤ごとに空/駒の境目を引き直すための帯。
-	// 詳細は AdaptiveEmptyCover。
+	// emptyCoverGap / emptyCoverHigh は盤ごとに空/駒の境目を引き直すための帯。
+	// 詳細は adaptiveEmptyCover。
 	emptyCoverGap  = 0.10
-	EmptyCoverHigh = 0.30
+	emptyCoverHigh = 0.30
 	// gridLineFrac はこの割合以上を占める行・列をグリッド線／盤外と見なして除外する。
 	// グリッド線は行または列の全体を貫くが、駒はマスの端まで届かない
 	gridLineFrac = 0.90
@@ -110,7 +110,7 @@ func ClassifyCellDetail(cell image.Image, boardColor uint8) (CellCategory, float
 }
 
 // ClassifyCellDetailMax は空判定のしきい値を差し替えられる ClassifyCellDetail。
-// 盤全体を扱えるなら AdaptiveEmptyCover で求めた値を渡す。
+// 盤全体を扱えるなら adaptiveEmptyCover で求めた値を渡す。
 func ClassifyCellDetailMax(cell image.Image, boardColor uint8, emptyMax float64) (CellCategory, float64) {
 	cat, margin, _ := ClassifyCellCover(cell, boardColor, emptyMax)
 	return cat, margin
@@ -248,7 +248,7 @@ func boardCells(img image.Image, br *region.BoardRegion, boardColor uint8) ([]ce
 			}
 		}
 	}
-	return works, AdaptiveEmptyCover(cov)
+	return works, adaptiveEmptyCover(cov)
 }
 
 // BoardEmptyCover は盤ごとの「空マスと見なす被覆率の上限」を求める。
@@ -264,7 +264,7 @@ func boardCells(img image.Image, br *region.BoardRegion, boardColor uint8) ([]ce
 // 保存済み 118 局面で駒→空が 8 → 71 件になる。
 //
 // そこで**その盤の 81 マスの被覆率を並べ、`EmptyCoverMax` から
-// `EmptyCoverHigh`(0.30) までの帯の中で最も広い空隙**を探す。
+// `emptyCoverHigh`(0.30) までの帯の中で最も広い空隙**を探す。
 // 空隙が `emptyCoverGap`(0.10) 以上あればその中点を境目にし、
 // 無ければ `EmptyCoverMax` のまま。空と駒が分かれている盤だけ境目が動く。
 //
@@ -276,15 +276,15 @@ func boardCells(img image.Image, br *region.BoardRegion, boardColor uint8) ([]ce
 //	余白のクリップ         97.29%     16     10   233
 //	**両方**             **97.39%**  **6**   10  **233**
 //
-// **上限 `EmptyCoverHigh` を 0.35 に緩めてはいけない。** 木目の盤の駒が
+// **上限 `emptyCoverHigh` を 0.35 に緩めてはいけない。** 木目の盤の駒が
 // 境目の下に入り、駒→空が 10 → 114 件に崩れる。0.30 と 0.35 の間が崖。
 func BoardEmptyCover(img image.Image, br *region.BoardRegion, boardColor uint8) float64 {
 	_, emptyMax := boardCells(img, br, boardColor)
 	return emptyMax
 }
 
-// AdaptiveEmptyCover は被覆率の並びから空/駒の境目を返す（`BoardEmptyCover`）。
-func AdaptiveEmptyCover(cov []float64) float64 {
+// adaptiveEmptyCover は被覆率の並びから空/駒の境目を返す（`BoardEmptyCover`）。
+func adaptiveEmptyCover(cov []float64) float64 {
 	v := make([]float64, 0, len(cov))
 	for _, x := range cov {
 		if x > EmptyCoverMax {
@@ -297,20 +297,20 @@ func AdaptiveEmptyCover(cov []float64) float64 {
 	prev := EmptyCoverMax
 	for _, x := range v {
 		hi := x
-		if hi > EmptyCoverHigh {
-			hi = EmptyCoverHigh
+		if hi > emptyCoverHigh {
+			hi = emptyCoverHigh
 		}
 		if g := hi - prev; g > bestGap {
 			bestGap, best = g, (prev+hi)/2
 		}
-		if x >= EmptyCoverHigh {
+		if x >= emptyCoverHigh {
 			break
 		}
 		prev = x
 	}
 	// 帯の中に値が 1 つも無ければ、帯全体がそのまま空隙になる
-	if g := EmptyCoverHigh - prev; g > bestGap {
-		bestGap, best = g, (prev+EmptyCoverHigh)/2
+	if g := emptyCoverHigh - prev; g > bestGap {
+		bestGap, best = g, (prev+emptyCoverHigh)/2
 	}
 	if bestGap < emptyCoverGap {
 		return EmptyCoverMax

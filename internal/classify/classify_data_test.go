@@ -1,4 +1,4 @@
-package suteme
+package classify
 
 import (
 	"encoding/json"
@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/region"
 
 	"github.com/ShinteLab/suteme/internal/testutil"
 )
@@ -81,7 +83,7 @@ func TestClassifyAccuracy(t *testing.T) {
 			continue
 		}
 
-		br := BoardRegionFromRect(e.Bounds.X1, e.Bounds.Y1, e.Bounds.X2, e.Bounds.Y2)
+		br := region.BoardRegionFromRect(e.Bounds.X1, e.Bounds.Y1, e.Bounds.X2, e.Bounds.Y2)
 		want := sfenBoardToCategory(e.SFEN)
 		// 空判定の境目は盤ごとに決まる（BoardEmptyCover）ので、
 		// マス単位の ClassifyCellWith ではなく盤単位で通す
