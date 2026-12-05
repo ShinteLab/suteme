@@ -1,7 +1,7 @@
 // suteme-training はラベリング・学習用Webサーバの起動コマンド。
 // サーバ本体の実装は suteme/training パッケージにある。
 //
-//	suteme-training [-addr localhost[:8080]] [-port 8080] [-base /st] [-trusted-proxy 192.168.1.10] [データディレクトリ]
+//	suteme-training [-addr localhost[:8080]] [-port 8080] [-base /st] [-trusted-proxy 192.168.1.10] [-log logs] [-log-level info] [データディレクトリ]
 //	suteme-training -export [-out dist] [-gzip] [-per-class 1000] [データディレクトリ]
 //
 // -addr は待ち受けるアドレス（既定は空＝全インターフェース）。リバースプロキシの裏に置くなら
@@ -26,12 +26,17 @@
 // 認識器を焼き込んで配る側（ikkyoku の `task model:copy`）が、画面を開かずに
 // `dist/` を作るための口（2026-10-04）。-out で書き出し先を選べる（ikkyoku なら
 // `_cmd/ikkyoku/model` を指し、-gzip で exe に入れる大きさを抑える）。
+//
+// ログは標準エラーと、日ごとのファイル（既定は <データディレクトリ>/logs/suteme-training-YYYY-MM-DD.log）に出す。
+// -log で置き場所を変えられ（起動した場所からの相対）、-log - ならファイルには書かない。
+// -log-level は debug / info / warn / error（既定 info）。異常終了の出力は同じ場所の crash.log（logfile.go）。
 package main
 
 import (
 	"flag"
 	"fmt"
 	"log"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -50,6 +55,8 @@ func main() {
 	perClass := flag.Int("per-class", training.CompactPerClass, "-export で 1クラスあたりに残す件数")
 	out := flag.String("out", "", "-export の書き出し先（既定はデータディレクトリの下の dist）")
 	gz := flag.Bool("gzip", false, "-export で圧縮して書く（.gz。焼き込む側向け）")
+	logDir := flag.String("log", "", "ログファイルの置き場所（既定はデータディレクトリの下の logs。- ならファイルに書かない）")
+	logLevel := flag.String("log-level", "info", "ログのレベル（debug / info / warn / error）")
 	flag.Usage = func() {
 		name := filepath.Base(os.Args[0])
 		fmt.Fprintf(flag.CommandLine.Output(), "使い方: %s [-addr localhost[:8080]] [-port 8080] [-base /st] [-trusted-proxy 192.168.1.10] [データディレクトリ]\n", name)
@@ -75,21 +82,37 @@ func main() {
 	if _, err := training.ParseTrustedProxies(proxies); err != nil {
 		log.Fatal(err)
 	}
-	// -out は**起動した場所からの相対**で受ける（下でデータディレクトリへ移るので、先に絶対パスにする）。
-	if *out != "" {
-		abs, err := filepath.Abs(*out)
+	level, err := parseLogLevel(*logLevel)
+	if err != nil {
+		log.Fatal(err)
+	}
+	// -out と -log は**起動した場所からの相対**で受ける（下でデータディレクトリへ移るので、先に絶対パスにする）。
+	for _, p := range []*string{out, logDir} {
+		if *p == "" || *p == "-" {
+			continue
+		}
+		abs, err := filepath.Abs(*p)
 		if err != nil {
 			log.Fatal(err)
 		}
-		*out = abs
+		*p = abs
 	}
 	if dir := flag.Arg(0); dir != "" {
 		if err := enterDataDir(dir); err != nil {
 			log.Fatal(err)
 		}
 	}
+	// 既定のログの置き場所はデータディレクトリの下（データと一緒に残る）
+	if *logDir == "" {
+		*logDir = "logs"
+	}
+	logAt, closeLog, err := setupLogging(*logDir, level)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer closeLog()
 	wd, _ := os.Getwd()
-	log.Printf("データディレクトリ: %s", wd)
+	slog.Info("suteme-training", "data", wd, "log", logAt, "level", level.String())
 	if *export {
 		if err := exportCompact(training.ExportOptions{Dir: *out, PerClass: *perClass, Gzip: *gz}); err != nil {
 			log.Fatal(err)
