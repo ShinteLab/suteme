@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/ShinteLab/suteme/internal/region"
-
 	"github.com/ShinteLab/suteme/internal/testutil"
 )
 

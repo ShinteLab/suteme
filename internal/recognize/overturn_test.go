@@ -3,12 +3,10 @@ package recognize
 import (
 	"testing"
 
+	"github.com/ShinteLab/suteme/internal/classify"
 	"github.com/ShinteLab/suteme/internal/imaging"
 	"github.com/ShinteLab/suteme/internal/region"
-
 	"github.com/ShinteLab/suteme/internal/testutil"
-
-	"github.com/ShinteLab/suteme/internal/classify"
 )
 
 // 分類器が空と言ったマスを、駒サンプルとの照合で駒に戻す条件（`overturnEmpty`）。

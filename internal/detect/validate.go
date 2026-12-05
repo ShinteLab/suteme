@@ -5,9 +5,8 @@ import (
 	"math"
 	"sort"
 
-	"github.com/ShinteLab/suteme/internal/region"
-
 	"github.com/ShinteLab/suteme/internal/imaging"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // ValidateBoard は検出した盤面が妥当かチェックする。

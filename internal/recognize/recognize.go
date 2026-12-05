@@ -8,15 +8,11 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/ShinteLab/suteme/internal/detect"
-
-	"github.com/ShinteLab/suteme/internal/classify"
-
-	"github.com/ShinteLab/suteme/internal/region"
-
-	"github.com/ShinteLab/suteme/internal/imaging"
-
 	"github.com/ShinteLab/core/sfen"
+	"github.com/ShinteLab/suteme/internal/classify"
+	"github.com/ShinteLab/suteme/internal/detect"
+	"github.com/ShinteLab/suteme/internal/imaging"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // RecognizeBoard は盤面全体を認識してSFENを返す

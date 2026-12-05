@@ -6,11 +6,9 @@ import (
 	"math"
 	"testing"
 
-	"github.com/ShinteLab/suteme/internal/region"
-
-	"github.com/ShinteLab/suteme/internal/testutil"
-
 	"github.com/ShinteLab/suteme/internal/imaging"
+	"github.com/ShinteLab/suteme/internal/region"
+	"github.com/ShinteLab/suteme/internal/testutil"
 )
 
 const (

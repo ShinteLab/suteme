@@ -2,7 +2,6 @@ package suteme
 
 import (
 	"encoding/json"
-	"github.com/ShinteLab/suteme/internal/imaging"
 	"image"
 	_ "image/png"
 	"math"
@@ -11,8 +10,8 @@ import (
 	"sort"
 	"testing"
 
+	"github.com/ShinteLab/suteme/internal/imaging"
 	"github.com/ShinteLab/suteme/internal/recognize"
-
 	"github.com/ShinteLab/suteme/internal/testutil"
 )
 

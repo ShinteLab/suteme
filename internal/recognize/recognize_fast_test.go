@@ -7,15 +7,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/ShinteLab/suteme/internal/region"
-
-	"github.com/ShinteLab/suteme/internal/testutil"
-
 	"github.com/ShinteLab/suteme/internal/classify"
-
-	"github.com/ShinteLab/suteme/internal/imaging"
-
 	"github.com/ShinteLab/suteme/internal/fileio"
+	"github.com/ShinteLab/suteme/internal/imaging"
+	"github.com/ShinteLab/suteme/internal/region"
+	"github.com/ShinteLab/suteme/internal/testutil"
 )
 
 // 認識の速い経路が、素直に書いた経路と同じ答えを返すこと（「認識の速さ」の節）。

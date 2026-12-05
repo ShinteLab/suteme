@@ -4,9 +4,8 @@ import (
 	"image"
 	"math"
 
-	"github.com/ShinteLab/suteme/internal/region"
-
 	"github.com/ShinteLab/suteme/internal/imaging"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // gridSnapWindow は境界線を探す範囲（マス間隔に対する割合）。

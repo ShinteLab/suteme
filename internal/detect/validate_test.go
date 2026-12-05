@@ -5,9 +5,8 @@ import (
 	"image/color"
 	"testing"
 
-	"github.com/ShinteLab/suteme/internal/region"
-
 	"github.com/ShinteLab/suteme/internal/imaging"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // makeStripeImage は「9本の縞模様だけ」の画像を作る。

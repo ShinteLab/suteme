@@ -2,13 +2,14 @@ package suteme
 
 import (
 	"bytes"
-	"github.com/ShinteLab/suteme/internal/detect"
-	"github.com/ShinteLab/suteme/internal/recognize"
 	"image"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/detect"
+	"github.com/ShinteLab/suteme/internal/recognize"
 )
 
 // makeSamples はテスト用の学習サンプルを作る

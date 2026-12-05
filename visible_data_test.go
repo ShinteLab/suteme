@@ -3,7 +3,6 @@ package suteme
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/ShinteLab/suteme/internal/detect"
 	"image"
 	_ "image/png"
 	"math"
@@ -11,6 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/ShinteLab/suteme/internal/detect"
 	"github.com/ShinteLab/suteme/internal/testutil"
 )
 

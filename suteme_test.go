@@ -2,12 +2,12 @@ package suteme
 
 import (
 	"errors"
-	"github.com/ShinteLab/suteme/internal/recognize"
 	"image"
 	"image/color"
 	"os"
 	"testing"
 
+	"github.com/ShinteLab/suteme/internal/recognize"
 	"github.com/ShinteLab/suteme/internal/testutil"
 )
 

@@ -8,11 +8,9 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/ShinteLab/suteme/internal/recognize"
-
-	"github.com/ShinteLab/suteme/internal/detect"
-
 	"github.com/ShinteLab/core/sfen"
+	"github.com/ShinteLab/suteme/internal/detect"
+	"github.com/ShinteLab/suteme/internal/recognize"
 )
 
 // ErrBoardNotFound は画像から盤面領域を特定できなかったことを表す
