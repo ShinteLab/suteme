@@ -29,19 +29,6 @@ func GrayValue(c color.Color) uint8 {
 	return uint8((19595*r + 38470*g + 7471*b + 1<<15) >> 24)
 }
 
-func Threshold(src *image.Gray, thresh uint8) *image.Gray {
-	bounds := src.Bounds()
-	dst := image.NewGray(bounds)
-	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
-		for x := bounds.Min.X; x < bounds.Max.X; x++ {
-			if src.GrayAt(x, y).Y < thresh {
-				dst.SetGray(x, y, color.Gray{Y: 255})
-			}
-		}
-	}
-	return dst
-}
-
 // BoxBlur は半径 radius の箱ぼかしをかける。端は最も近い画素で埋める。
 //
 // **分離して計算する（横の窓和 → 縦の窓和 → 最後に 1 回だけ割る）。**

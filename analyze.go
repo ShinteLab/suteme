@@ -3,6 +3,8 @@ package suteme
 import (
 	"image"
 	"image/color"
+
+	"github.com/ShinteLab/suteme/internal/imaging"
 )
 
 type AnalyzeResult struct {
@@ -11,9 +13,9 @@ type AnalyzeResult struct {
 }
 
 func Analyze(img image.Image) *AnalyzeResult {
-	gray := ConvertGray(img)
-	blurred := BoxBlur(gray, 2)
-	edges := Sobel(blurred)
+	gray := imaging.ConvertGray(img)
+	blurred := imaging.BoxBlur(gray, 2)
+	edges := imaging.Sobel(blurred)
 	board := DetectBoard(img)
 
 	return &AnalyzeResult{
@@ -23,7 +25,7 @@ func Analyze(img image.Image) *AnalyzeResult {
 }
 
 func (r *AnalyzeResult) DrawBoard(src image.Image) *image.RGBA {
-	out := CloneRGBA(src)
+	out := imaging.CloneRGBA(src)
 	if r.Board == nil {
 		return out
 	}

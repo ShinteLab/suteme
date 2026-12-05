@@ -9,9 +9,6 @@ import (
 	"github.com/ShinteLab/suteme/internal/recognize"
 )
 
-// BaseLabels はクラスIDと駒種（向きなし大文字）の対応
-var BaseLabels = recognize.BaseLabels
-
 // BoardOrient は盤ごとの空判定の境目（`BoardEmptyCover`）を持つ。
 type BoardOrient = recognize.BoardOrient
 

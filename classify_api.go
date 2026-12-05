@@ -26,21 +26,3 @@ const CellPieceUp = classify.CellPieceUp
 func ClassifyBoard(img image.Image, br *BoardRegion) [9][9]CellCategory {
 	return classify.ClassifyBoard(img, br)
 }
-
-// ClassifyCell はマス画像を 空/先手/後手 に分類する。
-// 盤の地色をマス画像単体から推定するため、盤面全体を扱えるなら
-// BoardColor で求めた地色を ClassifyCellWith に渡すほうが安定する。
-func ClassifyCell(cell image.Image) CellCategory {
-	return classify.ClassifyCell(cell)
-}
-
-// ClassifyCellDetail は ClassifyCellWith の判定に加えて、向き判定の
-// **確信の度合い**（0.0〜1.0）を返す。空マスでは 0。
-func ClassifyCellDetail(cell image.Image, boardColor uint8) (CellCategory, float64) {
-	return classify.ClassifyCellDetail(cell, boardColor)
-}
-
-// ClassifyCellWith は盤の地色を与えてマス画像を 空/先手/後手 に分類する。
-func ClassifyCellWith(cell image.Image, boardColor uint8) CellCategory {
-	return classify.ClassifyCellWith(cell, boardColor)
-}

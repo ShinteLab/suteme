@@ -15,7 +15,7 @@ const (
 )
 
 // Piece は合成画像に置く駒。gote=true なら駒を180度回転して置く
-// （ClassifyCell は駒の幅プロファイルの重心が底辺側に寄ることで向きを決める）
+// （ClassifyCellWith は駒の幅プロファイルの重心が底辺側に寄ることで向きを決める）
 type Piece struct {
 	Row, Col int
 	Gote     bool

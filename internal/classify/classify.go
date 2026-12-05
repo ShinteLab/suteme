@@ -198,13 +198,6 @@ func pieceSideOf(cell image.Image, center, diffBase uint8) *cellMask {
 	return bright
 }
 
-// ClassifyCell はマス画像を 空/先手/後手 に分類する。
-// 盤の地色をマス画像単体から推定するため、盤面全体を扱えるなら
-// BoardColor で求めた地色を ClassifyCellWith に渡すほうが安定する。
-func ClassifyCell(cell image.Image) CellCategory {
-	return ClassifyCellWith(cell, cellBoardColor(cell))
-}
-
 // ClassifyBoard は盤面の全81マスを分類する
 func ClassifyBoard(img image.Image, br *region.BoardRegion) [9][9]CellCategory {
 	var result [9][9]CellCategory
