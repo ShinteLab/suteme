@@ -10,7 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/recognize"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // TestSameSourceEffect は「同じ出所（同じゲーム画面・同じ中継）の局面が
@@ -33,12 +34,12 @@ func TestSameSourceEffect(t *testing.T) {
 	type bd struct {
 		id   string
 		img  image.Image
-		br   *suteme.BoardRegion
+		br   *region.BoardRegion
 		bc   uint8
 		want *[9][9]string
 		size string
 	}
-	byEntry := map[string][]suteme.TrainingSample{}
+	byEntry := map[string][]recognize.TrainingSample{}
 	boards := []bd{}
 	for _, e := range h.Entries {
 		s, err := samplesFromHistory(e)
@@ -60,8 +61,8 @@ func TestSameSourceEffect(t *testing.T) {
 		}
 		byEntry[e.ID] = s
 		b := e.BoardBounds
-		br := suteme.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2)
-		boards = append(boards, bd{e.ID, img, br, suteme.BoardColor(img, br), w,
+		br := region.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2)
+		boards = append(boards, bd{e.ID, img, br, region.BoardColor(img, br), w,
 			fmt.Sprintf("%dx%d", img.Bounds().Dx(), img.Bounds().Dy())})
 	}
 	// 同じ出所のグループは人が付けた見た目の名前で束ねる（名前の無い局面は数えない）。
@@ -85,8 +86,8 @@ func TestSameSourceEffect(t *testing.T) {
 	}
 	t.Logf("同じ見た目とみなすグループ: %s (%d 枚)", group, cnt[group])
 
-	eval := func(target bd, train []suteme.TrainingSample) (int, int) {
-		kn := suteme.NewKNN(MergeSamples(train))
+	eval := func(target bd, train []recognize.TrainingSample) (int, int) {
+		kn := recognize.NewKNN(MergeSamples(train))
 		if kn == nil {
 			return 0, 0
 		}
@@ -94,7 +95,7 @@ func TestSameSourceEffect(t *testing.T) {
 		for r := 0; r < 9; r++ {
 			for c := 0; c < 9; c++ {
 				cell := target.br.ExtractCell(target.img, r, c)
-				if cell == nil || target.want[r][c] == suteme.EmptyLabel {
+				if cell == nil || target.want[r][c] == recognize.EmptyLabel {
 					continue
 				}
 				all++
@@ -123,8 +124,8 @@ func TestSameSourceEffect(t *testing.T) {
 				others = append(others, b.id)
 			}
 		}
-		gather := func(ids []string) []suteme.TrainingSample {
-			var s []suteme.TrainingSample
+		gather := func(ids []string) []recognize.TrainingSample {
+			var s []recognize.TrainingSample
 			for _, id := range ids {
 				s = append(s, byEntry[id]...)
 			}
@@ -162,7 +163,7 @@ func TestSameSourceEffect(t *testing.T) {
 			}
 			for rep := 0; rep < 3; rep++ {
 				rnd.Shuffle(len(sibs), func(i, j int) { sibs[i], sibs[j] = sibs[j], sibs[i] })
-				var s []suteme.TrainingSample
+				var s []recognize.TrainingSample
 				for _, id := range sibs[:n] {
 					s = append(s, byEntry[id]...)
 				}

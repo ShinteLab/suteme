@@ -9,7 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/detect"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // 盤の縁の帯の教師データを、保存済み局面から作る。
@@ -27,7 +28,7 @@ import (
 // **内と外を必ず対で作る。** 判定器は「この帯は盤か」を絶対値で答えるが、
 // 使うのは常に「失う帯 対 得る帯」の比較なので、同じ画像から両方を
 // 入れておかないと、盤ごとの明るさの癖を「盤らしさ」と取り違える。
-func stripSamplesFromRegion(img image.Image, x1, y1, x2, y2 int) []suteme.StripSample {
+func stripSamplesFromRegion(img image.Image, x1, y1, x2, y2 int) []detect.StripSample {
 	cw, ch := (x2-x1)/9, (y2-y1)/9
 	if cw < 8 || ch < 8 {
 		return nil
@@ -45,23 +46,23 @@ func stripSamplesFromRegion(img image.Image, x1, y1, x2, y2 int) []suteme.StripS
 		{row(y2 - ch), row(y1 - ch), false}, // 下端の行 / その上外
 	}
 
-	out := make([]suteme.StripSample, 0, len(pairs)*2)
+	out := make([]detect.StripSample, 0, len(pairs)*2)
 	for _, p := range pairs {
-		a := suteme.StripInput(img, p.in, p.vertical)
-		b := suteme.StripInput(img, p.out, p.vertical)
+		a := detect.StripInput(img, p.in, p.vertical)
+		b := detect.StripInput(img, p.out, p.vertical)
 		if a == nil || b == nil {
 			continue
 		}
 		out = append(out,
-			suteme.StripSample{Input: a, Board: true},
-			suteme.StripSample{Input: b, Board: false})
+			detect.StripSample{Input: a, Board: true},
+			detect.StripSample{Input: b, Board: false})
 	}
 	return out
 }
 
 // stripSamplesFromHistory は履歴エントリ 1 件から帯のサンプルを作る。
 // **盤面座標が無いエントリは対象外**（縁がどこか分からない）。
-func stripSamplesFromHistory(e HistoryEntry) ([]suteme.StripSample, error) {
+func stripSamplesFromHistory(e HistoryEntry) ([]detect.StripSample, error) {
 	if e.BoardBounds == nil {
 		return nil, fmt.Errorf("盤面座標がありません")
 	}
@@ -78,7 +79,7 @@ func stripSamplesFromHistory(e HistoryEntry) ([]suteme.StripSample, error) {
 	// 帯は「盤の縁の 1マス」なので、枠が数px ずれるとその分だけ別の画素を
 	// 見ることになり、判定器と検出側で見ているものが食い違う
 	b := e.BoardBounds
-	r := suteme.SnapToGrid(img, suteme.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2)).Bounds
+	r := detect.SnapToGrid(img, region.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2)).Bounds
 	s := stripSamplesFromRegion(img, r.Min.X, r.Min.Y, r.Max.X, r.Max.Y)
 	if len(s) == 0 {
 		return nil, fmt.Errorf("帯を作れませんでした")
@@ -104,7 +105,7 @@ var (
 )
 
 type cachedStrips struct {
-	samples []suteme.StripSample
+	samples []detect.StripSample
 	mod     time.Time
 	size    int64
 	bounds  BoardBounds
@@ -112,7 +113,7 @@ type cachedStrips struct {
 
 // cachedStripSamples は帯を覚えておいて返す。
 // 画像が差し替わったか盤面座標が変わっていれば作り直す。
-func cachedStripSamples(e HistoryEntry) []suteme.StripSample {
+func cachedStripSamples(e HistoryEntry) []detect.StripSample {
 	if e.BoardBounds == nil {
 		return nil
 	}
@@ -148,8 +149,8 @@ func cachedStripSamples(e HistoryEntry) []suteme.StripSample {
 // 局面を消したときに古い帯が残り続ける。
 // 実際の計算は局面ごとに覚えてある（`cachedStripSamples`）ので、
 // 作り直しても変わった局面のぶんしか走らない。
-func BuildStripData(entries []HistoryEntry) []suteme.StripSample {
-	var out []suteme.StripSample
+func BuildStripData(entries []HistoryEntry) []detect.StripSample {
+	var out []detect.StripSample
 	live := make(map[string]bool, len(entries))
 	for _, e := range entries {
 		live[e.ID] = true
@@ -199,9 +200,9 @@ func rebuildStripData() (int, error) {
 	if len(samples) == 0 {
 		return 0, nil
 	}
-	if err := suteme.SaveStripData(stripFile, samples); err != nil {
+	if err := detect.SaveStripData(stripFile, samples); err != nil {
 		return 0, err
 	}
-	suteme.SetStripJudge(suteme.NewStripJudge(samples))
+	detect.SetStripJudge(detect.NewStripJudge(samples))
 	return len(samples), nil
 }

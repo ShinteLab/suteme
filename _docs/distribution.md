@@ -180,7 +180,7 @@ func init() {
 以降 count 件: label int32 + input [576]float32   （すべてリトルエンディアン）
 ```
 
-- **`CellToInput` も float32 の精度へ丸める（`quantize`）。これが要。**
+- **`CellToInput` も float32 の精度へ丸める（`Quantize`）。これが要。**
   `MergeSamples` は入力ベクトルの**内容の一致**で重複を判定するので、
   「ファイルから読んだサンプル（float32）」と「同じマスから作り直したサンプル
   （素の float64）」が食い違うと**重複除去が丸ごと効かなくなり、学習を押すたびに

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/recognize"
 )
 
 // TestCompactLookHoldout は**配布用に間引いた k-NN**（`BuildCompactData`）の、
@@ -50,7 +51,7 @@ func TestCompactLookHoldout(t *testing.T) {
 	lookOf := func(e HistoryEntry) string { return strings.TrimSpace(e.Look) }
 
 	// 見た目ごとのサンプル（holdoutPredictors と同じ集め方）
-	byLook := map[string][]suteme.TrainingSample{}
+	byLook := map[string][]recognize.TrainingSample{}
 	for _, e := range h.Entries {
 		look := lookOf(e)
 		if look == "" || !e.IsVerified() {
@@ -96,21 +97,21 @@ func TestCompactLookHoldout(t *testing.T) {
 	samples := make([]int, len(names)) // 見た目をまたいだ平均を出すための合計
 
 	for _, look := range looks {
-		var train []suteme.TrainingSample
+		var train []recognize.TrainingSample
 		for other, s := range byLook {
 			if other != look {
 				train = append(train, s...)
 			}
 		}
 		full := MergeSamples(train)
-		sets := [][]suteme.TrainingSample{full}
+		sets := [][]recognize.TrainingSample{full}
 		for _, n := range levels {
 			sets = append(sets, BuildCompactData(full, n))
 		}
 
 		line := fmt.Sprintf("[%s] %d 局面:", look, len(targets[look]))
 		for i, set := range sets {
-			kn := suteme.NewKNN(set)
+			kn := recognize.NewKNN(set)
 			if kn == nil {
 				continue
 			}
@@ -119,7 +120,7 @@ func TestCompactLookHoldout(t *testing.T) {
 			for _, tg := range targets[look] {
 				s := tg.snap
 				bm := EvalMetrics{}
-				if g, _, err := recognizeGrid(tg.img, suteme.Predictor(kn), suteme.WithRect(s.Min.X, s.Min.Y, s.Max.X, s.Max.Y)); err == nil {
+				if g, _, err := recognizeGrid(tg.img, recognize.Predictor(kn), suteme.WithRect(s.Min.X, s.Min.Y, s.Max.X, s.Max.Y)); err == nil {
 					bm = gradeBoard(tg.want, g)
 				}
 				m.add(bm)

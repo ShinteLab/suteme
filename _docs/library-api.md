@@ -7,10 +7,24 @@
 
 ## パッケージ分割の方針
 
-- **`suteme`（コア）**: 「画像データを元に棋譜データを作成する」推論側。
-  盤面検出・分類・推論（NN/k-NN）・学習データ型とJSON入出力・`LoadModel` を持つ
-- **`suteme/training`**: モデルを「作る」側。NN訓練・バランシング・`SaveModel`。
-  依存方向は training → suteme の一方向のみ
+- **`suteme`（ルート）**: 「画像 → 盤面」の入口。認識（`Recognize` / `ReadCells` / `LoadSFEN`）・検出
+  （`DetectBoard` / `ValidateBoard`）・推論器と帯の判定器の読み込み（`LoadPredictor` / `LoadStripJudge` ほか）・
+  観測（`Debug`）だけを持つ
+- **`suteme/training`**: モデルや学習データを「作る」側。NN訓練・バランシング・`SaveModel`・学習用サーバ、
+  学習データ・帯データのファイルを作る名前（`TrainingData` / `CellToInput` / `StripInput` / `Save*` / `Load*`。
+  `types_api.go`）。依存方向は training → suteme（と internal）の一方向のみ
+- **`suteme` の中身は層ごとの `internal/` パッケージにある**（下回り `imaging` / `fileio` → 盤の外枠 `region` →
+  分類 `classify` / 検出 `detect` → 認識 `recognize`）。ルートは公開 API と、internal の公開名の窓口
+  `<pkg>_api.go`（型の別名と薄い関数）だけを持つ（下の層から上の層を参照しないことは `TestLayers` が調べる。
+  AGENTS.md「ファイル構成」）
+- **`training` は同じモジュールなので internal を直接 import する。** 以前はルートの窓口を通していたので、
+  学習側しか使わない名前（`KNN` / `NewBoardOrient` / `SnapToGrid` / `LabelToClass` など）まで `suteme` の
+  公開 API になっていた（2026-12-06 に外した。173 項目 → 85 項目）
+- **マスを読む部品（分類・回転・ラベル変換）は公開しない。** ikkyoku が「変わったマスだけ読む」ために部品を
+  つないで読み方を写していたが、写しは `Recognize` と食い違う（下の「指定したマスだけを読む」）。読み方は
+  `readCell` の 1 か所に置き、外へは `ReadCells` として出す
+- 公開のサブパッケージ（`suteme/detect` など）にはしていない。使う側の import がばらけるうえ、層をまたぐために
+  公開名にした内部の名前（`WithGrayPlane` など）が公開 API に漏れる
 
 ## 先後の割り当ては「手前が先手」で固定（規約）
 
@@ -59,7 +73,7 @@ LoadSFEN(img)
   ↓ detectBoardRegion: DetectBoard → 信頼度不足なら「画像全体が盤面」で再評価
   │   ※ ikkyoku のガイド枠のように盤だけを切り出した画像はグリッド線が
   │      画像端に来て DetectBoard が外れるため
-  │   ValidateBoard の値が minBoardConfidence(0.5) 未満なら ErrBoardNotFound
+  │   ValidateBoard の値が MinBoardConfidence(0.5) 未満なら ErrBoardNotFound
   ↓ RecognizeBoard
 SFEN 盤面文字列
 ```
@@ -68,7 +82,36 @@ SFEN 盤面文字列
 - `LoadSFENWith(img, Predictor, opts...)` … 推論器を明示指定（テスト・比較用）
 - `LoadPredictor(dir)` … 指定ディレクトリから推論器を読む
 - `SetPredictor(p)` … 既定の推論器を差し替え（nil で自動探索に戻る）
+- `LoadStripJudge(path)` / `StripJudgeFrom(r, name)` … 盤の縁の判定器（1マス滑りの補正）を読む。`SetStripJudge` に渡す
+- `ReadCells(img, br, idx, opts...)` … 指定したマスだけを読む（次節）
 - エラーは `errors.Is` で判別する（`ErrBoardNotFound` / `ErrNoPredictor` / `ErrInvalidBoard`）
+
+## 指定したマスだけを読む（`ReadCells`）
+
+中継を追いかける側（ikkyoku）は、変わったマスだけを読み直して手を割り出す。81 マスを読み直すより速いが、
+**読み方は `Recognize` と同じでなければならない**（同じマスを 2 つの経路で読んで答えが違うと、手の割り出しが
+経路しだいで変わる）。
+
+- `ReadCells(img, br, idx, opts...) ([]CellDebug, error)`。idx は 行*9+列（0 = 上段の左）。結果は idx の順。
+  範囲外の番号は Row/Col が -1 の空の結果
+- br はそのまま使う（検出も `SnapToGrid` も通さない）。前に読んだ `Debug.Region` と `Debug.Cells` の Rect を
+  並べた `BoardRegion` を渡せば、81 マスを読んだときと同じ切り出しになる
+- 中身は `Recognize` と同じ `readCell`。盤ごとの空判定の境目（`BoardEmptyCover`）と見えないマスの判定は
+  盤全体から決まるので、読むマスが少なくても盤ぶんは計算する
+
+以前の ikkyoku は `ClassifyCellFor` → `Rotate180` → `Predict` → `ClassToBaseLabel` を自前でつないでいた。
+`ClassifyCellFor` は空判定の境目に固定の上限を使うので、`Recognize` と食い違っていた（2026-12-06。保存済み
+252 局面・手動座標の 20412 マスで、空/先手/後手が 25 マス・駒の表記が 15 マス）。`ReadCells` は 252 局面 ×
+3 マスで `Debug.Cells` と全部一致し、3 マスで 1 局面 32ms（旧経路 53ms・81 マス 132ms。30 局面の平均）。
+
+### ikkyoku の書き換え（2026-12-06 に公開 API から外した名前）
+
+| 以前 | いま |
+|---|---|
+| `ClassifyCellFor` / `Rotate180` / `Predict` / `ClassToBaseLabel` / `BoardColor` でマスを読む | `suteme.ReadCells(img, br, idx, suteme.WithPredictor(m))`。駒は `CellDebug.Piece`（後手は小文字）、向きは `Category`（`CellPieceUp` / `CellPieceDown`）、確信度は `Confidence`。`Class == ClassEmpty` は推論が空と言ったマス |
+| `LoadStripData(path)` → `NewStripJudge(samples)` | `suteme.LoadStripJudge(path)`（空・壊れたファイルはエラー）|
+| テストで偽の学習データを作る `TrainingData` / `TrainingSample` / `SaveTrainingData` / `CellToInput` | `training.` の同じ名前（`github.com/ShinteLab/suteme/training`）。長さだけなら `training.InputSize` |
+| テストで偽の帯データを作る `StripSample` / `StripInput` / `SaveStripData` | `training.` の同じ名前 |
 
 ## 認識オプション（`option.go` / `result.go`）
 
@@ -149,5 +192,5 @@ r.Debug.HiddenCells()           // 手や頭が被って見えないマス（Dum
 最近傍が入れ替わる（`training` の `TestKNNHoldout` / `TestKNNCellHoldout` が
 本来の汎化性能を測る）。
 
-盤面座標が分かっているなら `BoardRegionFromRect` + `RecognizeBoard` を直接使うほうが確実。
+盤面座標が分かっているなら `Recognize(img, WithRect(...))`（または `WithRegion`）で渡すほうが確実。
 分類（空/先手/後手）自体はグリッド線の混入や数 px のズレに耐えるようにしてある。

@@ -6,13 +6,14 @@ import (
 	"testing"
 
 	"github.com/ShinteLab/core/sfen"
+	"github.com/ShinteLab/suteme/internal/testutil"
 )
 
 // 空の盤面（駒が1枚も無い）は玉が両方いないので CheckKing に引っかかる。
 // 既定ではエラーにせず、違反だけを結果に載せる。
 func TestRecognizeLenientByDefault(t *testing.T) {
-	img := makeBoardImage(nil)
-	r, err := Recognize(img, WithPredictor(&stubPredictor{}))
+	img := testutil.MakeBoardImage(nil)
+	r, err := Recognize(img, WithPredictor(&testutil.StubPredictor{}))
 	if err != nil {
 		t.Fatalf("既定でエラーになった: %v", err)
 	}
@@ -27,8 +28,8 @@ func TestRecognizeLenientByDefault(t *testing.T) {
 // WithStrict / WithErrorOn を指定すると ErrInvalidBoard になる。
 // エラーでも Result は返るので、どこがおかしいかは呼び出し側で出せる。
 func TestRecognizeStrict(t *testing.T) {
-	img := makeBoardImage(nil)
-	r, err := Recognize(img, WithPredictor(&stubPredictor{}), WithStrict())
+	img := testutil.MakeBoardImage(nil)
+	r, err := Recognize(img, WithPredictor(&testutil.StubPredictor{}), WithStrict())
 	if !errors.Is(err, ErrInvalidBoard) {
 		t.Fatalf("err = %v, want ErrInvalidBoard", err)
 	}
@@ -47,8 +48,8 @@ func TestRecognizeStrict(t *testing.T) {
 
 // エラーにするチェックを絞れば、他の違反があってもエラーにならない
 func TestRecognizeErrorOnSelected(t *testing.T) {
-	img := makeBoardImage(nil)
-	r, err := Recognize(img, WithPredictor(&stubPredictor{}),
+	img := testutil.MakeBoardImage(nil)
+	r, err := Recognize(img, WithPredictor(&testutil.StubPredictor{}),
 		WithErrorOn(sfen.CheckPieceCount))
 	if err != nil {
 		t.Fatalf("駒数の違反は無いのにエラー: %v", err)
@@ -60,8 +61,8 @@ func TestRecognizeErrorOnSelected(t *testing.T) {
 
 // 実施しないチェックの違反は結果にも載らない
 func TestRecognizeChecksOff(t *testing.T) {
-	img := makeBoardImage(nil)
-	r, err := Recognize(img, WithPredictor(&stubPredictor{}),
+	img := testutil.MakeBoardImage(nil)
+	r, err := Recognize(img, WithPredictor(&testutil.StubPredictor{}),
 		WithChecks(sfen.CheckPieceCount))
 	if err != nil {
 		t.Fatalf("Recognize: %v", err)
@@ -73,9 +74,9 @@ func TestRecognizeChecksOff(t *testing.T) {
 
 // 盤上に無い駒を先手/後手の駒台に寄せられる
 func TestRecognizeHandTo(t *testing.T) {
-	img := makeBoardImage(nil)
+	img := testutil.MakeBoardImage(nil)
 
-	none, err := Recognize(img, WithPredictor(&stubPredictor{}))
+	none, err := Recognize(img, WithPredictor(&testutil.StubPredictor{}))
 	if err != nil {
 		t.Fatalf("Recognize: %v", err)
 	}
@@ -89,7 +90,7 @@ func TestRecognizeHandTo(t *testing.T) {
 		t.Errorf("持ち駒を割り振らないなら '-': %q", none.SFEN())
 	}
 
-	black, err := Recognize(img, WithPredictor(&stubPredictor{}),
+	black, err := Recognize(img, WithPredictor(&testutil.StubPredictor{}),
 		WithHandTo(HandBlack), WithTurn(false), WithMoveNumber(7))
 	if err != nil {
 		t.Fatalf("Recognize: %v", err)
@@ -102,7 +103,7 @@ func TestRecognizeHandTo(t *testing.T) {
 		t.Errorf("SFEN() = %q, want %q", got, want)
 	}
 
-	white, err := Recognize(img, WithPredictor(&stubPredictor{}), WithHandTo(HandWhite))
+	white, err := Recognize(img, WithPredictor(&testutil.StubPredictor{}), WithHandTo(HandWhite))
 	if err != nil {
 		t.Fatalf("Recognize: %v", err)
 	}
@@ -113,10 +114,10 @@ func TestRecognizeHandTo(t *testing.T) {
 
 // WithRegion で盤面領域を明示指定できる（検出を挟まない）
 func TestRecognizeWithRegion(t *testing.T) {
-	img := makeBoardImage([]testPiece{{row: 4, col: 4}})
+	img := testutil.MakeBoardImage([]testutil.Piece{{Row: 4, Col: 4}})
 	b := img.Bounds()
 	r, err := Recognize(img,
-		WithPredictor(&stubPredictor{}),
+		WithPredictor(&testutil.StubPredictor{}),
 		WithRect(b.Min.X, b.Min.Y, b.Max.X, b.Max.Y))
 	if err != nil {
 		t.Fatalf("Recognize: %v", err)
@@ -128,8 +129,8 @@ func TestRecognizeWithRegion(t *testing.T) {
 
 // LoadSFEN もオプションを受け取り、エラー時も盤面文字列は返す
 func TestLoadSFENWithOptions(t *testing.T) {
-	img := makeBoardImage(nil)
-	board, err := LoadSFEN(img, WithPredictor(&stubPredictor{}), WithStrict())
+	img := testutil.MakeBoardImage(nil)
+	board, err := LoadSFEN(img, WithPredictor(&testutil.StubPredictor{}), WithStrict())
 	if !errors.Is(err, ErrInvalidBoard) {
 		t.Fatalf("err = %v, want ErrInvalidBoard", err)
 	}

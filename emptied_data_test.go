@@ -9,6 +9,10 @@ import (
 	"path/filepath"
 	"sort"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/imaging"
+	"github.com/ShinteLab/suteme/internal/recognize"
+	"github.com/ShinteLab/suteme/internal/testutil"
 )
 
 // emptiedCase は「駒があるのに分類器が空と言う」実例（data/emptied/cases.json）。
@@ -36,7 +40,7 @@ type emptiedCase struct {
 //   - 字画の細い「と」が空きと読まれる中継（同じ局面で矩形が 1px 違う 1 枚は読めている）
 //   - ゲーム画面で、直前の手のマスの赤い色付けの上の歩が空きと読まれる
 func TestEmptiedPiecesRead(t *testing.T) {
-	dir := findDataDir()
+	dir := testutil.FindDataDir()
 	if dir == "" {
 		t.Skip("data/ が無いのでスキップ")
 	}
@@ -45,7 +49,7 @@ func TestEmptiedPiecesRead(t *testing.T) {
 	if err != nil {
 		t.Skipf("学習データが無いのでスキップ（%v）", err)
 	}
-	kn, _ := p.(*KNN)
+	kn, _ := p.(*recognize.KNN)
 	for _, c := range cases {
 		img := loadEmptiedImage(t, dir, c.File)
 		if img == nil {
@@ -88,8 +92,8 @@ func TestEmptiedPiecesRead(t *testing.T) {
 	}
 }
 
-// emptiedDistances は調査用に照合の距離を文字列にする（emptyDistNorm で正規化）。
-func emptiedDistances(kn *KNN, img image.Image, r *Result, row, col int) string {
+// emptiedDistances は調査用に照合の距離を文字列にする（EmptyDistNorm で正規化）。
+func emptiedDistances(kn *recognize.KNN, img image.Image, r *Result, row, col int) string {
 	if kn == nil {
 		return ""
 	}
@@ -98,18 +102,11 @@ func emptiedDistances(kn *KNN, img image.Image, r *Result, row, col int) string 
 	if cell == nil {
 		return ""
 	}
-	up := kn.PieceDistance(cell) / emptyDistNorm
-	down := kn.PieceDistance(Rotate180(cell)) / emptyDistNorm
-	full := [2][]float64{CellToInputFull(cell), CellToInputFull(Rotate180(cell))}
-	best := math.Inf(1)
-	for _, s := range kn.empties {
-		for _, in := range full {
-			if d, ok := dist2(in, s.Input, best); ok {
-				best = d
-			}
-		}
-	}
-	return "piece(up/down)=" + ftoa(up) + "/" + ftoa(down) + " empty=" + ftoa(best/emptyDistNorm)
+	up := kn.PieceDistance(cell) / recognize.EmptyDistNorm
+	down := kn.PieceDistance(imaging.Rotate180(cell)) / recognize.EmptyDistNorm
+	full := [2][]float64{recognize.CellToInputFull(cell), recognize.CellToInputFull(imaging.Rotate180(cell))}
+	best := recognize.NearestEmpty(kn, full)
+	return "piece(up/down)=" + ftoa(up) + "/" + ftoa(down) + " empty=" + ftoa(best/recognize.EmptyDistNorm)
 }
 
 func ftoa(v float64) string {

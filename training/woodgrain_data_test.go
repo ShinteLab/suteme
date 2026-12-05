@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/recognize"
 )
 
 // 木目の強い実盤で、同じ対局を学習済みなら窓が 1px 違っても空マスを空と読むこと。
@@ -20,7 +21,7 @@ func TestShiftEmptyWoodGrain(t *testing.T) {
 	const target = "72af86de"
 	siblings := []string{"635b14144662d14f", "ffe304a0a725ffc5", "1d4c22bc17ded5c6"}
 	var tg *evalTarget
-	var train []suteme.TrainingSample
+	var train []recognize.TrainingSample
 	for _, e := range loadHistory().Entries {
 		if strings.HasPrefix(e.ID, target) {
 			tg, _ = loadEvalTarget(e)
@@ -39,7 +40,7 @@ func TestShiftEmptyWoodGrain(t *testing.T) {
 	if tg == nil || len(train) == 0 {
 		t.Skip("72af86de か同じ対局の局面が無いのでスキップ")
 	}
-	kn := suteme.NewKNN(MergeSamples(train))
+	kn := recognize.NewKNN(MergeSamples(train))
 	b := tg.rect
 	for _, w := range []struct {
 		name string

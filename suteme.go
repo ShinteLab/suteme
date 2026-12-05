@@ -9,59 +9,12 @@ import (
 	"sync"
 
 	"github.com/ShinteLab/core/sfen"
+	"github.com/ShinteLab/suteme/internal/detect"
+	"github.com/ShinteLab/suteme/internal/recognize"
 )
-
-// 既定の認識器ファイル名（training パッケージが書き出すものと同じ）。
-//
-// **入力ベクトルの作り方（CellToInput / gradientVector / resizeGray）を変えたら版を上げること。**
-// MergeSamples は入力の内容でマージするので、表現の違うサンプルを同じファイルに
-// 混ぜると古いものが消えずに残り続ける。
-// v10: 駒の入力を外接矩形ではなくマスの中央の固定範囲から作るようにした（CellToInput 参照。
-//
-//	ファイルの中の版は 6）
-//
-// v9: 入力を 24x24 の輝度から勾配方向の特徴に替えた（feature.go。駒も空も別物になる。
-//
-//	ファイルの中の版 `trainingDataVersion` も 4 → 5 に上げ、v8 以前を読めなくしてある）
-//
-// v8: 空マス（ClassEmpty）の入力をマス全体で作るようにした（CellToInputFull 参照。
-//
-//	外接矩形は駒にしか定義できず、空マスでは木目を囲んだでたらめな矩形になる。
-//	駒サンプルの表現は v7 と同じ）
-//
-// v7: 盤面座標を `SnapToGrid` で格子線へ寄せてから切り出すようにした
-//
-//	（学習データも検出も同じ一点で切り出す。全マスの入力が変わる）
-//
-// v6: ExtractCell の余白を盤の外枠でクリップした（外周 32 マスの切り出しが変わる）
-// v5: 駒の外接矩形に切り揃えてから 24x24 に落とすようにした（CellToInput 参照）
-// v4: 入力ベクトルを float32 の精度へ丸め、ファイルもバイナリにした
-//
-//	（JSON は float64 1 個が 20 文字前後になり 186MB / 読み込み 1.8s だった）
-//
-// v3: リサイズを最近傍法から面積平均に変更（v2 は標準化・回転正規化・空クラス対応）
-const (
-	DefaultDataFile  = "training_data_v10.bin"
-	DefaultModelFile = "model_v10.json"
-)
-
-// LegacyDataFiles は既定のファイルが無いときに読みにいく旧版の学習データ。
-//
-// **v9 以前は入れない。** 入力ベクトルが別物なので、混ぜると
-// `MergeSamples` が畳めず、推論時の入力と一致しない古いサンプルが残り続ける。
-// 学習データは `data/history.json` の画像と正解 SFEN から作り直せるので、
-// 履歴タブで全件を選んで学習し直せば v10 のファイルができる。
-var LegacyDataFiles []string
-
-// minBoardConfidence は盤面領域を採用する最低信頼度（ValidateBoard の値）。
-// これを下回る検出結果は「盤面ではない」として棄却する。
-const minBoardConfidence = 0.5
 
 // ErrBoardNotFound は画像から盤面領域を特定できなかったことを表す
 var ErrBoardNotFound = errors.New("盤面を検出できませんでした")
-
-// ErrNoPredictor は駒種推論器（k-NN / NN）が用意できなかったことを表す
-var ErrNoPredictor = errors.New("駒種推論器がありません")
 
 var (
 	predictorMu sync.RWMutex
@@ -74,31 +27,6 @@ func SetPredictor(p Predictor) {
 	predictorMu.Lock()
 	defer predictorMu.Unlock()
 	predictor = p
-}
-
-// LoadPredictor は dir から駒種推論器を読み込む。
-// 学習データ（DefaultDataFile、無ければ LegacyDataFiles）があれば k-NN を
-// 優先する（学習処理が要らず、サンプルを足した瞬間に反映されるため）。
-// 無ければ DefaultModelFile の gobrain モデルを使う。
-func LoadPredictor(dir string) (Predictor, error) {
-	for _, name := range append([]string{DefaultDataFile}, LegacyDataFiles...) {
-		dataPath := filepath.Join(dir, name)
-		data, err := LoadTrainingData(dataPath)
-		if err != nil {
-			continue
-		}
-		if kn := NewKNN(data.Samples); kn != nil {
-			kn.source = dataPath
-			return kn, nil
-		}
-	}
-	modelPath := filepath.Join(dir, DefaultModelFile)
-	if m, err := LoadModel(modelPath); err == nil {
-		m.source = modelPath
-		return m, nil
-	}
-	return nil, fmt.Errorf("%w: %s に %s / %s がありません",
-		ErrNoPredictor, dir, DefaultDataFile, DefaultModelFile)
 }
 
 // defaultPredictor は既定の推論器を返す。
@@ -192,7 +120,7 @@ func Recognize(img image.Image, opts ...Option) (*Result, error) {
 		return nil, fmt.Errorf("%w（信頼度 %.0f%%）", ErrBoardNotFound, conf*100)
 	}
 
-	board, cells, bc, emptyMax := recognizeBoardDetail(img, br, p)
+	board, cells, bc, emptyMax := recognize.RecognizeBoardDetail(img, br, p)
 	info := sfen.Inspect(board, cfg.checks)
 	r := newResult(board, conf, info, cfg)
 	r.Debug = &Debug{
@@ -202,7 +130,7 @@ func Recognize(img image.Image, opts ...Option) (*Result, error) {
 		Confidence:   conf,
 		BoardColor:   bc,
 		EmptyCover:   emptyMax,
-		Predictor:    predictorDebug(p),
+		Predictor:    recognize.DescribePredictor(p),
 		Cells:        cells,
 	}
 
@@ -212,17 +140,46 @@ func Recognize(img image.Image, opts ...Option) (*Result, error) {
 	return r, nil
 }
 
+// ReadCells は盤 br の**指定したマスだけ**を読み、マスごとの結果を idx と同じ順で返す
+// （idx は 行*9+列。0 = 上段の左＝9一。範囲外の番号は Row/Col が -1 の空の結果になる）。
+//
+// 中継を追いかける側が、変わったマスだけを読み直すための速い経路。**マスの読み方は
+// Recognize と同じ**なので、同じ盤・同じマスなら `Result.Debug.Cells` と同じ結果になる
+// （空/先手/後手・駒種・確信度・見えない印）。盤ごとの空判定の境目と見えないマスの判定は
+// 盤全体から決まるので、読むマスが少なくてもその分の計算はかかる。
+//
+// br はそのまま使う（検出も `SnapToGrid` も通さない）。マス割り（`BoardRegion.Cells`）は
+// 9 等分でなくてよい。前に読んだ `Debug.Cells` の Rect を並べて渡せば同じ切り出しになる。
+// オプションのうち効くのは `WithPredictor` だけ（無ければ Recognize と同じ既定の推論器）。
+func ReadCells(img image.Image, br *BoardRegion, idx []int, opts ...Option) ([]CellDebug, error) {
+	if img == nil {
+		return nil, errors.New("画像がありません")
+	}
+	if br == nil {
+		return nil, errors.New("盤面の領域がありません")
+	}
+	cfg := defaultConfig().apply(opts)
+	p := cfg.predictor
+	if p == nil {
+		var err error
+		if p, err = defaultPredictor(); err != nil {
+			return nil, err
+		}
+	}
+	return recognize.ReadCellsDetail(img, br, p, idx), nil
+}
+
 // detectBoardRegion は認識に使う盤面領域・信頼度・領域の決め方を返す。
 // グリッド検出（DetectBoard）を第一候補とし、信頼度が足りない場合のみ
 // 「画像全体が盤面」の候補を試す。ikkyoku のガイド枠のように盤だけを
 // 切り出した画像はグリッド線が画像端に来て検出が外れるため。
-// どちらも minBoardConfidence に届かなければ nil を返す。
+// どちらも MinBoardConfidence に届かなければ nil を返す。
 func detectBoardRegion(img image.Image) (*BoardRegion, float64, RegionSource) {
 	best := DetectBoard(img)
 	conf := ValidateBoard(img, best) // br が nil なら 0
 	src := RegionFromDetect
 
-	if conf < minBoardConfidence {
+	if conf < detect.MinBoardConfidence {
 		b := img.Bounds()
 		whole := BoardRegionFromRect(b.Min.X, b.Min.Y, b.Max.X, b.Max.Y)
 		if c := ValidateBoard(img, whole); c > conf {
@@ -230,24 +187,8 @@ func detectBoardRegion(img image.Image) (*BoardRegion, float64, RegionSource) {
 		}
 	}
 
-	if conf < minBoardConfidence {
+	if conf < detect.MinBoardConfidence {
 		return nil, conf, src
 	}
 	return best, conf, src
-}
-
-func ViewDebug(img image.Image) error {
-	r := Analyze(img)
-	out := r.DrawBoard(img)
-
-	SaveImage("debug_board.png", out)
-	SaveImage("debug_edges.png", r.Edges)
-
-	if r.Board != nil {
-		fmt.Printf("Board: %v\n", r.Board.Bounds)
-	} else {
-		fmt.Println("Board: not found")
-	}
-	fmt.Println("Saved: debug_board.png, debug_edges.png")
-	return nil
 }

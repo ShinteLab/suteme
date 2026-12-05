@@ -3,16 +3,19 @@ package suteme
 import (
 	"strings"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/recognize"
+	"github.com/ShinteLab/suteme/internal/testutil"
 )
 
 // Debug が「盤面と判定した矩形・その決め方・使った推論器・マスごとの結果」を
 // 揃えて返すこと。呼び出し側はこれだけで座標の問題か認識器の問題かを切り分ける。
 func TestRecognizeDebug(t *testing.T) {
-	img := makeBoardImage([]testPiece{
-		{row: 2, col: 3, gote: true},
-		{row: 6, col: 5},
+	img := testutil.MakeBoardImage([]testutil.Piece{
+		{Row: 2, Col: 3, Gote: true},
+		{Row: 6, Col: 5},
 	})
-	p := &stubPredictor{class: LabelToClass("K")}
+	p := &testutil.StubPredictor{Class: recognize.LabelToClass("K")}
 
 	r, err := Recognize(img, WithPredictor(p))
 	if err != nil {
@@ -34,8 +37,8 @@ func TestRecognizeDebug(t *testing.T) {
 	if d.RegionSource != RegionFromDetect && d.RegionSource != RegionFromWholeImage {
 		t.Errorf("RegionSource = %q", d.RegionSource)
 	}
-	if d.BoardColor != testBoardV {
-		t.Errorf("BoardColor = %d, want %d", d.BoardColor, testBoardV)
+	if d.BoardColor != testutil.BoardV {
+		t.Errorf("BoardColor = %d, want %d", d.BoardColor, testutil.BoardV)
 	}
 	if len(d.Cells) != 81 {
 		t.Fatalf("len(Cells) = %d, want 81", len(d.Cells))
@@ -46,7 +49,7 @@ func TestRecognizeDebug(t *testing.T) {
 	if gote.Category != CellPieceDown || gote.Piece != "k" {
 		t.Errorf("(2,3) = %+v, want 後手の k", *gote)
 	}
-	if gote.Class != LabelToClass("K") || gote.Confidence != 1.0 {
+	if gote.Class != recognize.LabelToClass("K") || gote.Confidence != 1.0 {
 		t.Errorf("(2,3) の推論結果 = class %d conf %v", gote.Class, gote.Confidence)
 	}
 	if sente := d.Cell(6, 5); sente.Category != CellPieceUp || sente.Piece != "K" {
@@ -64,7 +67,7 @@ func TestRecognizeDebug(t *testing.T) {
 	}
 
 	// 推論器の素性。WithPredictor で直接渡した場合は型名だけ
-	if !strings.Contains(d.Predictor.Kind, "stubPredictor") {
+	if !strings.Contains(d.Predictor.Kind, "StubPredictor") {
 		t.Errorf("Predictor.Kind = %q", d.Predictor.Kind)
 	}
 	if !strings.Contains(d.String(), "region=") {
@@ -75,13 +78,54 @@ func TestRecognizeDebug(t *testing.T) {
 	}
 }
 
+// ReadCells は Recognize と同じ読み方をする: 前に読んだ Debug.Cells のマス割りで
+// 指定したマスを読み直すと、Debug.Cells と同じ結果になる。範囲外の番号は Row/Col が -1。
+func TestReadCellsMatchesRecognize(t *testing.T) {
+	img := testutil.MakeBoardImage([]testutil.Piece{
+		{Row: 2, Col: 3, Gote: true},
+		{Row: 6, Col: 5},
+	})
+	p := &testutil.StubPredictor{Class: recognize.LabelToClass("K")}
+	r, err := Recognize(img, WithPredictor(p))
+	if err != nil {
+		t.Fatalf("Recognize: %v", err)
+	}
+	br := &BoardRegion{Bounds: r.Debug.Region}
+	for _, c := range r.Debug.Cells {
+		br.Cells[c.Row][c.Col] = c.Rect
+	}
+
+	idx := []int{2*9 + 3, 6*9 + 5, 0, 80, 81, -1}
+	got, err := ReadCells(img, br, idx, WithPredictor(p))
+	if err != nil {
+		t.Fatalf("ReadCells: %v", err)
+	}
+	if len(got) != len(idx) {
+		t.Fatalf("len = %d, want %d", len(got), len(idx))
+	}
+	for k, i := range idx[:4] {
+		if want := *r.Debug.Cell(i/9, i%9); got[k] != want {
+			t.Errorf("マス %d = %+v, want %+v", i, got[k], want)
+		}
+	}
+	for k, i := range idx[4:] {
+		if c := got[4+k]; c.Row != -1 || c.Col != -1 || c.Piece != "" {
+			t.Errorf("範囲外のマス %d = %+v", i, c)
+		}
+	}
+
+	if _, err := ReadCells(img, nil, idx, WithPredictor(p)); err == nil {
+		t.Error("盤の領域が nil でもエラーにならない")
+	}
+}
+
 // WithRect で座標を渡した場合は RegionSource がその旨を示し、
 // 矩形もそのまま載ること（信頼度でゲートしないので低くても採用される）。
 func TestRecognizeDebugRegionFromOption(t *testing.T) {
-	img := makeBoardImage(nil)
-	size := testCell * 9
+	img := testutil.MakeBoardImage(nil)
+	size := testutil.Cell * 9
 
-	r, err := Recognize(img, WithPredictor(&stubPredictor{}), WithRect(0, 0, size, size))
+	r, err := Recognize(img, WithPredictor(&testutil.StubPredictor{}), WithRect(0, 0, size, size))
 	if err != nil {
 		t.Fatalf("Recognize: %v", err)
 	}
@@ -90,26 +134,6 @@ func TestRecognizeDebugRegionFromOption(t *testing.T) {
 	}
 	if got := r.Debug.Region; got.Dx() != size || got.Dy() != size {
 		t.Errorf("Region = %v", got)
-	}
-}
-
-// k-NN は読み込み元とサンプル数を返す（どのデータで認識したかの切り分け用）。
-func TestKNNDebug(t *testing.T) {
-	kn := NewKNN([]TrainingSample{{Input: make([]float64, inputSize), Label: 0}})
-	if kn == nil {
-		t.Fatal("NewKNN = nil")
-	}
-	kn.source = "training_data_v3.json"
-
-	d := kn.Debug()
-	if d.Kind != "knn" || d.Source != "training_data_v3.json" {
-		t.Errorf("Debug = %+v", d)
-	}
-	if !strings.Contains(d.Detail, "samples=1") {
-		t.Errorf("Detail = %q", d.Detail)
-	}
-	if !strings.Contains(d.String(), "knn(") {
-		t.Errorf("String = %q", d.String())
 	}
 }
 

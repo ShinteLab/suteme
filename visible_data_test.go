@@ -9,6 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/detect"
+	"github.com/ShinteLab/suteme/internal/testutil"
 )
 
 // hiddenFalseMaxRatio は、隠れていない保存済み局面のうち「見えないマスがある」と
@@ -27,17 +30,17 @@ const hiddenFalseMaxRatio = 0.02
 // 誤って「見えない」と言うと、呼び出し側（ikkyoku）はそのマスに関わる手を
 // 待ち続ける。盤面座標は人が引いたものを `SnapToGrid` に通して使う（学習と同じ切り出し）。
 func TestHiddenCellsCleanBoards(t *testing.T) {
-	dir, entries := loadSavedBoards(t)
+	dir, entries := testutil.LoadSavedBoards(t)
 	type res struct {
 		id    string
 		cells []string
 	}
-	rs := mapSavedBoards(dir, entries, func(e historyEntry, img image.Image) res {
+	rs := testutil.MapSavedBoards(dir, entries, func(e testutil.HistoryEntry, img image.Image) res {
 		r := res{id: e.ID}
 		if e.Bounds.X2 == 0 {
 			return r
 		}
-		br := SnapToGrid(img, BoardRegionFromRect(e.Bounds.X1, e.Bounds.Y1, e.Bounds.X2, e.Bounds.Y2))
+		br := detect.SnapToGrid(img, BoardRegionFromRect(e.Bounds.X1, e.Bounds.Y1, e.Bounds.X2, e.Bounds.Y2))
 		h := HiddenCells(img, br)
 		for row := 0; row < 9; row++ {
 			for col := 0; col < 9; col++ {
@@ -88,7 +91,7 @@ type occludedCase struct {
 // `data/occluded/` に写したもの。中継の画像なので data/ と同じく gitignore で、
 // 無ければスキップする。盤面は自動検出（ikkyoku と同じく `Recognize` の経路）。
 func TestHiddenCellsOccluded(t *testing.T) {
-	dir := findDataDir()
+	dir := testutil.FindDataDir()
 	if dir == "" {
 		t.Skip("data/ が無いのでスキップ")
 	}
