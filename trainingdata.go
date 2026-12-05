@@ -10,6 +10,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+
+	"github.com/ShinteLab/suteme/internal/fileio"
 )
 
 // TrainingData は学習データ
@@ -164,7 +166,7 @@ func readTrainingDataJSON(r io.Reader) (*TrainingData, error) {
 	}
 	for _, s := range data.Samples {
 		for i := range s.Input {
-			s.Input[i] = quantize(s.Input[i])
+			s.Input[i] = fileio.Quantize(s.Input[i])
 		}
 	}
 	return &data, nil
@@ -173,7 +175,7 @@ func readTrainingDataJSON(r io.Reader) (*TrainingData, error) {
 // ReadTrainingData は学習データを io.Reader から読む。
 // バイナリ（現行）と旧 JSON のどちらでも読める（`LoadTrainingData` と同じ）。
 func ReadTrainingData(r io.Reader) (*TrainingData, error) {
-	br := asPeeker(r)
+	br := fileio.AsPeeker(r)
 	head, err := br.Peek(1)
 	if err != nil {
 		return nil, err

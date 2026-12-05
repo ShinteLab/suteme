@@ -125,9 +125,9 @@ $env:SUTEME_SLOW=1; go test -timeout 6h ./...   # 計測まで全部
 | | `snapgrid.go` | **切り出しを撮り方に依らせない**: 外枠を格子線へサブピクセルで合わせ直す（`SnapToGrid`）|
 | | `visible.go` | **見えないマス**: 手や頭が盤に被ったマスの判定（罫線の交点が見えているか）・`HiddenCells`・遮られたマス `occludedCells`（検出の 1 マス戻しに使う）|
 | 盤の外枠 | `region.go` | **盤の外枠とマス割り**: `BoardRegion` / `BoardRegionFromRect`・マスの切り出し `ExtractCell`（余白は盤の外枠で切る）・盤の地色 `BoardColor` |
-| 下回り | `imaging.go` | グレースケール変換・二値化・`BoxBlur`（分離＋窓和）・Sobel・`Rotate180`・面積平均の縮小（`resizeGray`）・輝度の中央値 |
-| | `grayplane.go` | **盤の範囲の輝度を先に作る**: `withGrayPlane`（切り出し・検証が同じ輝度を読む）・`parallelFor` |
-| | `fileio.go` | **ファイル表現の下回り**: float32 への丸め（`quantize`）・`asPeeker` |
+| 下回り | `imaging.go` | グレースケール変換・二値化・`BoxBlur`（分離＋窓和）・Sobel・`Rotate180`・面積平均の縮小（`ResizeGray`）・輝度の中央値 |
+| | `grayplane.go` | **盤の範囲の輝度を先に作る**: `WithGrayPlane`（切り出し・検証が同じ輝度を読む）・`ParallelFor` |
+| | `fileio.go` | **ファイル表現の下回り**: float32 への丸め（`Quantize`）・`AsPeeker` |
 | | `draw.go` | Bresenham 線描画・PNG 保存 |
 
 認識は検出（`visible.go` の `hiddenCells`）を参照してよい（上向きではない）。
@@ -270,7 +270,7 @@ SFEN 文字列を生成 → ValidatePieces で駒数検証
 ### 学習データの版（`_docs/recognize.md` / `_docs/distribution.md`）
 
 - **入力ベクトルが変わる変更をしたら `DefaultDataFile` / `DefaultModelFile` の版を上げる。** `CellToInput` /
-  `resizeGray` / `ExtractCell` / 盤面座標の決め方 / 一部のクラスだけの表現の変更も含む。`MergeSamples` は
+  `ResizeGray` / `ExtractCell` / 盤面座標の決め方 / 一部のクラスだけの表現の変更も含む。`MergeSamples` は
   入力の内容で畳むので、表現の違うサンプルを混ぜると古いものが消えずに残る。帯も同じ座標から取るなら帯も作り直す
 - `CellToInput` は float32 の精度に丸める（ファイルから読んだサンプルと作り直したサンプルを `MergeSamples` が畳めるように）
 - 学習データ・履歴は一時ファイル + rename で保存する。壊れたファイルは読み飛ばさずエラーにする
@@ -324,7 +324,7 @@ SFEN 文字列を生成 → ValidatePieces で駒数検証
 | 見えないマス（`visible.go` / `CellDebug.Hidden`） | [`_docs/detect.md`](_docs/detect.md) |
 | 頭が上辺を覆うと検出が 1 段ずれる（`unslipRegion` / `occludedConfidence`） | [`_docs/detect.md`](_docs/detect.md) |
 | 駒分類（`classify.go`） | [`_docs/classify.md`](_docs/classify.md) |
-| シフト不変性（`resizeGray` + `shiftAugment`） | [`_docs/recognize.md`](_docs/recognize.md) |
+| シフト不変性（`ResizeGray` + `shiftAugment`） | [`_docs/recognize.md`](_docs/recognize.md) |
 | 駒種認識 NN（`model.go` + `training/`） | [`_docs/recognize.md`](_docs/recognize.md) |
 | 駒種認識 k-NN（`knn.go`）— 現在の主認識器 | [`_docs/recognize.md`](_docs/recognize.md) |
 | 駒台推定・盤面検証（`komadai.go` → `core/sfen`） | [`_docs/recognize.md`](_docs/recognize.md) |

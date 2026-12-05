@@ -4,6 +4,8 @@ import (
 	"image"
 	"math"
 	"sort"
+
+	"github.com/ShinteLab/suteme/internal/imaging"
 )
 
 // ValidateBoard は検出した盤面が妥当かチェックする。
@@ -21,12 +23,12 @@ func ValidateBoard(img image.Image, br *BoardRegion) float64 {
 	if br == nil {
 		return 0
 	}
-	if p, ok := img.(*grayPlaned); ok {
-		if v, ok := p.confs.Load(*br); ok {
+	if p, ok := img.(*imaging.GrayPlaned); ok {
+		if v, ok := p.Confs.Load(*br); ok {
 			return v.(float64)
 		}
 		v := validateBoard(p, br)
-		p.confs.Store(*br, v)
+		p.Confs.Store(*br, v)
 		return v
 	}
 	return validateBoard(img, br)
@@ -34,7 +36,7 @@ func ValidateBoard(img image.Image, br *BoardRegion) float64 {
 
 func validateBoard(img image.Image, br *BoardRegion) float64 {
 	// 均一性と整合度が読む範囲の輝度を 1 回だけ作る（grayplane.go）
-	img = withGrayPlane(img, uniformityArea(img, br))
+	img = imaging.WithGrayPlane(img, uniformityArea(img, br))
 	u := cellUniformity(img, br)
 	if u == 0 {
 		return 0
@@ -61,13 +63,13 @@ func cellUniformitySkip(img image.Image, br *BoardRegion, skip *[9][9]bool) floa
 			if skip != nil && skip[r][c] {
 				continue
 			}
-			// マスの余白込みの範囲の輝度の中央値。輝度は `rgbaGray`
+			// マスの余白込みの範囲の輝度の中央値。輝度は `RGBAGray`
 			// （`*image.RGBA` へ写して測るのと同じ値。`TestCellUniformityMatchesCopy`）
 			rect := unclippedCellRect(img, br, r, c)
 			if rect.Empty() {
 				return 0
 			}
-			medians = append(medians, medianGrayRect(rgbaGray(img, rect), rect))
+			medians = append(medians, imaging.MedianGrayRect(imaging.RGBAGray(img, rect), rect))
 		}
 	}
 
@@ -173,7 +175,7 @@ func gridAlignment(img image.Image, br *BoardRegion) float64 {
 		return 0
 	}
 
-	rowProj, colProj := lineProjections(BoxBlur(rgbaGray(img, b), 2))
+	rowProj, colProj := lineProjections(imaging.BoxBlur(imaging.RGBAGray(img, b), 2))
 
 	// br.Bounds は画像からはみ出しうるので、投影の添字は b.Min からの相対にする
 	v, vOn := axisAlignmentOn(rowProj, float64(br.Bounds.Min.Y-b.Min.Y), float64(br.Bounds.Dy())/9)

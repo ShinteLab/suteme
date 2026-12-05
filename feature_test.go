@@ -5,6 +5,8 @@ import (
 	"image/color"
 	"math"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/fileio"
 )
 
 func sqNorm(v []float64) float64 {
@@ -43,7 +45,7 @@ func TestGradientVectorNorm(t *testing.T) {
 		t.Errorf("模様のある画像の 2 乗和が %.2f（%d のはず）", n, inputSize)
 	}
 	for i, x := range v {
-		if x != quantize(x) {
+		if x != fileio.Quantize(x) {
 			t.Fatalf("%d 番目が float32 に丸められていない", i)
 		}
 	}

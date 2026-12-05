@@ -8,6 +8,8 @@ import (
 	"math/rand"
 	"sort"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/imaging"
 )
 
 // 盤面検出を速くした部分（grayplane.go ほか）が、**総当たりの旧実装と同じ答えを返す**こと。
@@ -30,7 +32,7 @@ func medianBrightnessNaive(img image.Image) uint8 {
 	pixels := make([]int, 0, b.Dx()*b.Dy())
 	for y := b.Min.Y; y < b.Max.Y; y++ {
 		for x := b.Min.X; x < b.Max.X; x++ {
-			pixels = append(pixels, int(grayValue(img.At(x, y))))
+			pixels = append(pixels, int(imaging.GrayValue(img.At(x, y))))
 		}
 	}
 	sort.Ints(pixels)
@@ -200,8 +202,8 @@ func TestRGBAGrayMatchesCopy(t *testing.T) {
 		b := img.Bounds()
 		for _, r := range []image.Rectangle{b, image.Rect(b.Min.X+3, b.Min.Y+5, b.Max.X-11, b.Max.Y-2), image.Rect(40, 41, 97, 130)} {
 			want := ConvertGray(copyToRGBA(img, r))
-			for _, src := range []image.Image{img, withGrayPlane(img, b), withGrayPlane(img, r.Inset(4))} {
-				got := rgbaGray(src, r)
+			for _, src := range []image.Image{img, imaging.WithGrayPlane(img, b), imaging.WithGrayPlane(img, r.Inset(4))} {
+				got := imaging.RGBAGray(src, r)
 				if got.Bounds() != r {
 					t.Fatalf("%s: bounds %v, want %v", name, got.Bounds(), r)
 				}
@@ -217,7 +219,7 @@ func TestRGBAGrayMatchesCopy(t *testing.T) {
 		// DetectBoard の近道: *image.RGBA なら ConvertGray(img) とも同じ
 		if _, ok := img.(*image.RGBA); ok {
 			want := ConvertGray(img)
-			got := rgbaGray(img, b)
+			got := imaging.RGBAGray(img, b)
 			for i := range want.Pix {
 				if want.Pix[i] != got.Pix[i] {
 					t.Fatalf("%s: ConvertGray と違う (%d)", name, i)
@@ -239,7 +241,7 @@ func TestCellUniformityMatchesCopy(t *testing.T) {
 		} {
 			for _, sk := range []*[9][9]bool{nil, &skip} {
 				want := cellUniformityNaive(img, br, sk)
-				for _, src := range []image.Image{img, withGrayPlane(img, b)} {
+				for _, src := range []image.Image{img, imaging.WithGrayPlane(img, b)} {
 					if got := cellUniformitySkip(src, br, sk); got != want {
 						t.Errorf("%s %v: %v, want %v", name, br.Bounds, got, want)
 					}
@@ -262,7 +264,7 @@ func TestValidateBoardMatchesNaive(t *testing.T) {
 				t.Errorf("%s %v: %v, want %v", name, br.Bounds, got, want)
 			}
 			// 検出の中で使う控え（同じ値を返すこと）
-			p := withGrayPlane(img, b)
+			p := imaging.WithGrayPlane(img, b)
 			for i := 0; i < 2; i++ {
 				if got := ValidateBoard(p, br); got != want {
 					t.Errorf("%s %v（控え %d 回目）: %v, want %v", name, br.Bounds, i, got, want)
@@ -331,7 +333,7 @@ func horizontalLinesThreshNaive(blurred *image.Gray) int {
 func TestHorizontalLinesMatchesNaive(t *testing.T) {
 	for name, img := range testImages(t) {
 		g := BoxBlur(ConvertGray(img), 2)
-		for _, sub := range []*image.Gray{g, g.SubImage(image.Rect(10, 12, 200, 170)).(*image.Gray), transposeGray(g)} {
+		for _, sub := range []*image.Gray{g, g.SubImage(image.Rect(10, 12, 200, 170)).(*image.Gray), imaging.TransposeGray(g)} {
 			want := horizontalLinesThreshNaive(sub)
 			// 閾値を直接は返さないので、同じ閾値で線分を作る旧実装と突き合わせる
 			got := horizontalLines(sub)

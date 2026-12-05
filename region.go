@@ -1,6 +1,10 @@
 package suteme
 
-import "image"
+import (
+	"image"
+
+	"github.com/ShinteLab/suteme/internal/imaging"
+)
 
 type BoardRegion struct {
 	Bounds image.Rectangle
@@ -80,13 +84,13 @@ func (br *BoardRegion) extractCellAt(src image.Image, cell image.Rectangle, clip
 	if rect.Empty() {
 		return nil
 	}
-	// 輝度を先に作ってある画像なら、そこから写す（`rgbaGray` は「RGBA へ写して輝度に
+	// 輝度を先に作ってある画像なら、そこから写す（`RGBAGray` は「RGBA へ写して輝度に
 	// 直したもの」と同じ値なので、下の RGBA の写しを輝度に直したものと一致する）
-	if p, ok := src.(*grayPlaned); ok && rect.In(p.area) {
+	if p, ok := src.(*imaging.GrayPlaned); ok && rect.In(p.Area) {
 		g := image.NewGray(image.Rect(0, 0, rect.Dx(), rect.Dy()))
 		for y := 0; y < rect.Dy(); y++ {
-			o := p.gray.PixOffset(rect.Min.X, rect.Min.Y+y)
-			copy(g.Pix[y*g.Stride:y*g.Stride+rect.Dx()], p.gray.Pix[o:o+rect.Dx()])
+			o := p.Gray.PixOffset(rect.Min.X, rect.Min.Y+y)
+			copy(g.Pix[y*g.Stride:y*g.Stride+rect.Dx()], p.Gray.Pix[o:o+rect.Dx()])
 		}
 		return g
 	}
@@ -107,5 +111,5 @@ func BoardColor(img image.Image, br *BoardRegion) uint8 {
 	if img == nil || br == nil {
 		return 0
 	}
-	return medianBrightnessRect(img, br.Bounds.Intersect(img.Bounds()))
+	return imaging.MedianBrightnessRect(img, br.Bounds.Intersect(img.Bounds()))
 }

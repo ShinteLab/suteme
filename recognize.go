@@ -7,6 +7,8 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/ShinteLab/suteme/internal/imaging"
+
 	"github.com/ShinteLab/core/sfen"
 )
 
@@ -41,7 +43,7 @@ func recognizeBoardDetail(img image.Image, br *BoardRegion, m Predictor) (string
 	hidden := hiddenCells(img, br, bc)
 	// マスの切り出しが読む輝度を、盤の範囲ぶん先に作っておく（grayplane.go。
 	// `ExtractCell` が RGBA へ写したものと同じ輝度のグレースケールを返すようになる）
-	img = withGrayPlane(img, br.Bounds)
+	img = imaging.WithGrayPlane(img, br.Bounds)
 	bo := NewBoardOrient(img, br, bc)
 	cells := make([]CellDebug, 81)
 
@@ -72,7 +74,7 @@ func recognizeBoardDetail(img image.Image, br *BoardRegion, m Predictor) (string
 			// 駒種を推論（後手は180度回転して先手向きに正規化）
 			ncell := cell
 			if cat == CellPieceDown {
-				ncell = Rotate180(cell)
+				ncell = imaging.Rotate180(cell)
 			}
 			class, conf := cc.class, cc.conf
 			if !cc.predicted {

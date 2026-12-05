@@ -1,4 +1,4 @@
-package suteme
+package imaging
 
 import (
 	"image"
@@ -17,32 +17,32 @@ import (
 // 詰め替え**だった（`image.(*RGBA).At` / `runtime.convTnoptr` / `(*RGBA).Set` / `draw.Draw`）。
 //
 // **輝度の値は変えない。** 以前の経路は「`*image.RGBA` へ写す（`color.RGBAModel` で
-// 8bit に丸める）→ 輝度（`grayValue` と同じ式）」なので、ここでも同じ 2 段を通す
+// 8bit に丸める）→ 輝度（`GrayValue` と同じ式）」なので、ここでも同じ 2 段を通す
 // （`rgbaLuma`）。JPEG のように 8bit より細かい色を返す画像では、丸めを省くと
 // 輝度が 1 違う画素が出る。回帰テストは `TestRGBAGrayMatchesCopy`。
 
-// grayPlaned は画像と、その一部（area）の輝度をまとめて持つ。
+// GrayPlaned は画像と、その一部（area）の輝度をまとめて持つ。
 // `image.Image` を埋め込むので、At などはそのまま元の画像に届く。
-type grayPlaned struct {
+type GrayPlaned struct {
 	image.Image
-	area image.Rectangle
-	gray *image.Gray // bounds = area
+	Area image.Rectangle
+	Gray *image.Gray // bounds = area
 
 	// confs は `ValidateBoard` の結果の控え（同じ窓を何度も測るので）。
 	// キーは BoardRegion の値そのもの（外枠とマス割り）。`ValidateBoard` は
 	// 画像と窓だけで決まるので、控えを返しても値は変わらない
-	confs sync.Map // BoardRegion → float64
+	Confs sync.Map // BoardRegion → float64
 }
 
-// withGrayPlane は img の area の輝度を先に作っておいた画像を返す。
+// WithGrayPlane は img の area の輝度を先に作っておいた画像を返す。
 // 既に area を覆う輝度を持っていればそのまま返す。
-func withGrayPlane(img image.Image, area image.Rectangle) image.Image {
+func WithGrayPlane(img image.Image, area image.Rectangle) image.Image {
 	if img == nil {
 		return nil
 	}
 	area = area.Intersect(img.Bounds())
-	if p, ok := img.(*grayPlaned); ok {
-		if area.In(p.area) {
+	if p, ok := img.(*GrayPlaned); ok {
+		if area.In(p.Area) {
 			return p
 		}
 		img = p.Image
@@ -50,16 +50,16 @@ func withGrayPlane(img image.Image, area image.Rectangle) image.Image {
 	if area.Empty() {
 		return img
 	}
-	return &grayPlaned{Image: img, area: area, gray: rgbaGrayOf(img, area)}
+	return &GrayPlaned{Image: img, Area: area, Gray: rgbaGrayOf(img, area)}
 }
 
-// rgbaGray は img の範囲 r の輝度を、範囲 r をそのまま bounds に持つ `*image.Gray` で返す。
+// RGBAGray は img の範囲 r の輝度を、範囲 r をそのまま bounds に持つ `*image.Gray` で返す。
 // 中身は「r を `*image.RGBA` へ写して `ConvertGray` したもの」と画素単位で一致する。
 // **返した画像に書き込まないこと**（先に作った輝度を共有していることがある）。
-func rgbaGray(img image.Image, r image.Rectangle) *image.Gray {
-	if p, ok := img.(*grayPlaned); ok {
-		if r.In(p.area) {
-			return p.gray.SubImage(r).(*image.Gray)
+func RGBAGray(img image.Image, r image.Rectangle) *image.Gray {
+	if p, ok := img.(*GrayPlaned); ok {
+		if r.In(p.Area) {
+			return p.Gray.SubImage(r).(*image.Gray)
 		}
 		img = p.Image
 	}
@@ -94,7 +94,7 @@ func rgbaGrayOf(img image.Image, r image.Rectangle) *image.Gray {
 	return g
 }
 
-// rgbaLuma は 8bit の RGB の輝度（`grayValue` を color.RGBA に掛けたのと同じ）。
+// rgbaLuma は 8bit の RGB の輝度（`GrayValue` を color.RGBA に掛けたのと同じ）。
 func rgbaLuma(r8, g8, b8 uint8) uint8 {
 	r := uint32(r8) * 0x101
 	g := uint32(g8) * 0x101
@@ -123,9 +123,9 @@ func nrgbaLuma(c color.NRGBA) uint8 {
 	return rgbaLuma(uint8(r>>8), uint8(g>>8), uint8(b>>8))
 }
 
-// parallelFor は fn(0..n-1) を並列に走らせて、すべて終わるまで待つ。
+// ParallelFor は fn(0..n-1) を並列に走らせて、すべて終わるまで待つ。
 // fn は i 番目の置き場所にしか書かないこと（`recognizeCells` と同じ約束）。
-func parallelFor(n int, fn func(i int)) {
+func ParallelFor(n int, fn func(i int)) {
 	workers := runtime.GOMAXPROCS(0)
 	if workers > n {
 		workers = n
@@ -154,9 +154,9 @@ func parallelFor(n int, fn func(i int)) {
 	wg.Wait()
 }
 
-// medianGrayRect は輝度画像の範囲 r の中央値（小さい順に並べて len/2 番目）。
+// MedianGrayRect は輝度画像の範囲 r の中央値（小さい順に並べて len/2 番目）。
 // 並べて真ん中を取るのと同じ定義をヒストグラムで取る（`TestCellUniformityMatchesCopy`）。
-func medianGrayRect(g *image.Gray, r image.Rectangle) uint8 {
+func MedianGrayRect(g *image.Gray, r image.Rectangle) uint8 {
 	if r.Empty() {
 		return 0
 	}

@@ -196,10 +196,10 @@ gobrain の `FeedForward.Update` は内部の配列を書き換えるので `*Mo
   あるか**だけ見ればよく（`nearerThan`）、ほとんどを数十次元で打ち切れる。先に試す向きは分類器の判定。
   **答えは先に試す向きに依らない**（同じ距離なら先手、も同じ）。結果は `cellClass` に載せて運び、
   `recognizeBoardDetail` は `Predict` を呼び直さない
-- **マスの切り出しが読む輝度を先に作る**（`recognizeBoardDetail` の `withGrayPlane`）。`ExtractCell` は
-  輝度を先に作ってある画像からは `*image.Gray` を返し、`resizeGray` / `medianBrightnessRect` /
+- **マスの切り出しが読む輝度を先に作る**（`recognizeBoardDetail` の `WithGrayPlane`）。`ExtractCell` は
+  輝度を先に作ってある画像からは `*image.Gray` を返し、`ResizeGray` / `MedianBrightnessRect` /
   `ConvertGray` / `Rotate180` はグレースケールなら `Pix` を直接読む。**値は RGBA へ写してから輝度に
-  直したものと同じ**（`rgbaGray`）なので、入力ベクトルも変わらない
+  直したものと同じ**（`RGBAGray`）なので、入力ベクトルも変わらない
 - ⚠️ `Classify` / `ClassifyAt` / `ClassifyCellFor` のあとに自分で `Predict` を呼ぶと、駒種の走査が
   もう 1 回走る（答えは同じ）。81マスを読むなら `Recognize`（`WithRegion`）の `Debug.Cells` を使うこと
   （学習サーバの `predictCells`。「マスの色分けと駒種候補は同じ判断から出す」の節）
@@ -217,7 +217,7 @@ gobrain の `FeedForward.Update` は内部の配列を書き換えるので `*Mo
 
 - **サンプルを連続した float32 に畳む**。`[]TrainingSample` は 1 件ずつ
   別の `[]float64` なので、65226 件で 300MB を飛び飛びに読むことになる。
-  値は元から float32 に丸めてある（`quantize`）ので**内容は変わらない**。
+  値は元から float32 に丸めてある（`Quantize`）ので**内容は変わらない**。
   試作で逐次 997ms → 818ms。**ただし `NewKNN` が 150MB のコピーになる**ので、
   局面ごとに k-NN を組み直す leave-one-out のテストが遅くなる。入れるなら
   そちらも測ること
@@ -254,12 +254,12 @@ gobrain の `FeedForward.Update` は内部の配列を書き換えるので `*Mo
 
 - **輝度を 1 枚につき 1 回だけ作る**（`grayplane.go`）。検証と微調整（`ValidateBoard` /
   `refineRegion` / `snapToOuterFrame` / `SnapToGrid`）は候補の窓ごとに同じあたりを読むので、
-  `DetectBoard` の入口で画像全体の輝度を作り、画像に添えて渡す（`grayPlaned`。
+  `DetectBoard` の入口で画像全体の輝度を作り、画像に添えて渡す（`GrayPlaned`。
   `image.Image` を埋め込むので、他の処理からは元の画像のまま見える）。
-  **輝度は「`*image.RGBA` へ写してから `grayValue` の式」と同じ 2 段で作る**（`rgbaLuma`）。
+  **輝度は「`*image.RGBA` へ写してから `GrayValue` の式」と同じ 2 段で作る**（`rgbaLuma`）。
   JPEG（YCbCr）や半透明の NRGBA は 8bit への丸めを省くと輝度が 1 違う画素が出る
   （回帰テスト `TestRGBAGrayMatchesCopy` は丸めを省くと落ちることを確かめてある）
-- **マスの均一性は、マスを写さずに輝度の範囲から度数で中央値を取る**（`medianGrayRect`。
+- **マスの均一性は、マスを写さずに輝度の範囲から度数で中央値を取る**（`MedianGrayRect`。
   並べて真ん中を取るのと同じ定義）
 - **画素は `Pix` から直接読む**（`lineProjectionsAxes` / `Sobel` / `horizontalLines` /
   `detectBoardIn`）。`GrayAt` は 1 回ごとに範囲の確認と `PixOffset` を回す
@@ -269,7 +269,7 @@ gobrain の `FeedForward.Update` は内部の配列を書き換えるので `*Mo
 - **`refineAxis` は各位置の ±`gridPeakTol` の最大を先に引いた表で測る**（`peakTable`）。
   同じ投影の上で窓を数百通り測るため。足す順序は `axisAlignment` と同じでビット単位で一致する
 - **`ValidateBoard` の答えを検出の中で控える**（同じ窓を何度も測るため。キーは `BoardRegion` の値）
-- **ROI ごとの検出と微調整を並列に走らせる**（`parallelFor`）。**結果は ROI の順に並べてから
+- **ROI ごとの検出と微調整を並列に走らせる**（`ParallelFor`）。**結果は ROI の順に並べてから
   候補に足す**（同点は「先に見つけたもの」で割るので、順序を変えると答えが変わる）
 - `*image.RGBA` の画像は、検出用の `ConvertGray(img)` も同じ輝度を使う（値が同じ）
 

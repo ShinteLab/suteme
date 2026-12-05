@@ -4,6 +4,8 @@ import (
 	"image"
 	"math"
 	"sort"
+
+	"github.com/ShinteLab/suteme/internal/imaging"
 )
 
 // boardAspect は将棋盤のマスの縦横比（高さ / 幅）。
@@ -30,18 +32,18 @@ const segSkipConfidence = 0.9
 // それも同じなら先に見つけたものを残す（`candidateSet`）。
 func DetectBoard(img image.Image) *BoardRegion {
 	// 候補の検証・微調整が読む輝度を、画像全体ぶん先に作っておく（grayplane.go）
-	planed := withGrayPlane(img, img.Bounds())
+	planed := imaging.WithGrayPlane(img, img.Bounds())
 	var gray *image.Gray
 	if _, ok := img.(*image.RGBA); ok {
 		// *image.RGBA なら RGBA への写しは元のままなので、検証用の輝度がそのまま
 		// `ConvertGray(img)` と同じ値になる（`TestRGBAGrayMatchesCopy`）
-		gray = rgbaGray(planed, img.Bounds())
+		gray = imaging.RGBAGray(planed, img.Bounds())
 	} else {
-		gray = ConvertGray(img)
+		gray = imaging.ConvertGray(img)
 	}
 	img = planed
-	blurred := BoxBlur(gray, 2)
-	edges := Sobel(blurred)
+	blurred := imaging.BoxBlur(gray, 2)
+	edges := imaging.Sobel(blurred)
 
 	whole := detectBoardIn(edges, img.Bounds())
 	wholeConf := ValidateBoard(img, whole)
@@ -60,7 +62,7 @@ func DetectBoard(img image.Image) *BoardRegion {
 		conf float64
 	}
 	res := make([]refined, len(rois))
-	parallelFor(len(rois), func(i int) {
+	imaging.ParallelFor(len(rois), func(i int) {
 		cand := detectBoardIn(edges, rois[i])
 		if cand == nil || !plausibleAspect(cand) {
 			return
@@ -257,7 +259,7 @@ func snapToOuterFrame(img image.Image, br *BoardRegion) *BoardRegion {
 	if pad.Dx() < 9*3 || pad.Dy() < 9*3 {
 		return br
 	}
-	row, col := lineProjections(BoxBlur(rgbaGray(img, pad), 2))
+	row, col := lineProjections(imaging.BoxBlur(imaging.RGBAGray(img, pad), 2))
 
 	score := func(r image.Rectangle) float64 {
 		v := weakestLineRatio(row, float64(r.Min.Y-pad.Min.Y), float64(r.Dy())/9)
@@ -439,7 +441,7 @@ func refineRegion(img image.Image, br *BoardRegion) (*BoardRegion, float64) {
 		return br, base
 	}
 
-	row, col := lineProjections(BoxBlur(rgbaGray(img, b), 2))
+	row, col := lineProjections(imaging.BoxBlur(imaging.RGBAGray(img, b), 2))
 
 	oy, sy := refineAxis(row, float64(br.Bounds.Min.Y-b.Min.Y), float64(br.Bounds.Dy())/9)
 	ox, sx := refineAxis(col, float64(br.Bounds.Min.X-b.Min.X), float64(br.Bounds.Dx())/9)

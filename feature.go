@@ -3,6 +3,10 @@ package suteme
 import (
 	"image"
 	"math"
+
+	"github.com/ShinteLab/suteme/internal/imaging"
+
+	"github.com/ShinteLab/suteme/internal/fileio"
 )
 
 // 入力ベクトルは勾配方向の特徴（v9）。マス画像を gradientSize 四方に落とし、
@@ -39,12 +43,12 @@ const (
 
 // gradientVector は画像を勾配方向の特徴にする。2 乗和は inputSize に揃える
 // （勾配が `gradientFloor` に満たない画像はそれより小さくなる）。
-// 値は float32 の精度へ丸める（`quantize`）。
+// 値は float32 の精度へ丸める（`Quantize`）。
 func gradientVector(cell image.Image) []float64 {
 	const n = gradientSize
-	g := resizeGray(cell, n, n)
+	g := imaging.ResizeGray(cell, n, n)
 	at := func(x, y int) float64 {
-		return float64(g.Pix[clampIndex(y, n)*g.Stride+clampIndex(x, n)])
+		return float64(g.Pix[imaging.ClampIndex(y, n)*g.Stride+imaging.ClampIndex(x, n)])
 	}
 	const px = float64(n) / gradientCells // 1 セルの画素数
 	h := make([]float64, inputSize)
@@ -110,7 +114,7 @@ func gradientVector(cell image.Image) []float64 {
 	}
 	k := math.Sqrt(inputSize / ss)
 	for i := range h {
-		h[i] = quantize(h[i] * k)
+		h[i] = fileio.Quantize(h[i] * k)
 	}
 	return h
 }
@@ -144,7 +148,7 @@ const pieceCropInset = 15
 // 8〜20% は横ばい。局面LOO（250 局面）でも 10% で全マス 99.1%・駒種 98.0%、15% で 99.3%・98.5%
 // （外接矩形は 98.9%・97.4%）。寄せるほど駒種違いは減るが向きの反転と空→駒が増えるので、中ほどを採る。
 //
-// **値は float32 の精度へ丸めてある（`quantize`）。** 学習データファイルが float32 で
+// **値は float32 の精度へ丸めてある（`Quantize`）。** 学習データファイルが float32 で
 // 持つので、合わせないと `MergeSamples` の重複除去が効かなくなる
 // （ファイルから読んだサンプルと、同じマスから作り直したサンプルが食い違う）。
 func CellToInput(cell image.Image) []float64 {
@@ -181,5 +185,5 @@ func cropImage(src image.Image, r image.Rectangle) image.Image {
 	if s, ok := src.(subImager); ok {
 		return s.SubImage(r)
 	}
-	return ConvertGray(src).SubImage(r)
+	return imaging.ConvertGray(src).SubImage(r)
 }

@@ -3,6 +3,8 @@ package suteme
 import (
 	"image"
 	"sort"
+
+	"github.com/ShinteLab/suteme/internal/imaging"
 )
 
 // CellCategory はマスの大分類。
@@ -329,7 +331,7 @@ func cellBoardColor(cell image.Image) uint8 {
 	if cell == nil {
 		return 0
 	}
-	return medianBrightnessRect(cell, cell.Bounds())
+	return imaging.MedianBrightnessRect(cell, cell.Bounds())
 }
 
 // cellMask はマス画像から「盤の地色と異なる画素」のマスクを作り、
@@ -361,7 +363,7 @@ func newCellMaskSign(cell image.Image, center, diffBase uint8, sign maskSign) *c
 	if cell == nil {
 		return nil
 	}
-	gray := ConvertGray(cell)
+	gray := imaging.ConvertGray(cell)
 	b := trimCellPadding(gray.Bounds())
 	w, h := b.Dx(), b.Dy()
 	if w < 8 || h < 8 {

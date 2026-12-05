@@ -4,6 +4,8 @@ import (
 	"image"
 	"image/color"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/imaging"
 )
 
 // 盤ごとの空/駒の境目（BoardEmptyCover の中身）。
@@ -65,7 +67,7 @@ func TestExtractCellStaysInsideBoard(t *testing.T) {
 		b := cell.Bounds()
 		for y := b.Min.Y; y < b.Max.Y; y++ {
 			for x := b.Min.X; x < b.Max.X; x++ {
-				if grayValue(cell.At(x, y)) < 100 {
+				if imaging.GrayValue(cell.At(x, y)) < 100 {
 					t.Fatalf("r%dc%d: 盤の外（暗い画素）が入っている", rc[0], rc[1])
 				}
 			}

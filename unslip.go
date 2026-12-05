@@ -12,6 +12,10 @@ import (
 	"path/filepath"
 	"sort"
 	"sync"
+
+	"github.com/ShinteLab/suteme/internal/imaging"
+
+	"github.com/ShinteLab/suteme/internal/fileio"
 )
 
 // 盤の縁の帯を見て「1マス滑っているか」を決める（`StripJudge`）。
@@ -79,11 +83,11 @@ func StripInput(img image.Image, r image.Rectangle, vertical bool) []float64 {
 			sub.Set(x-r.Min.X, y-r.Min.Y, img.At(x, y))
 		}
 	}
-	g := ConvertGray(sub)
+	g := imaging.ConvertGray(sub)
 	if vertical {
-		g = transposeGray(g)
+		g = imaging.TransposeGray(g)
 	}
-	res := resizeGray(g, stripLen, stripThk)
+	res := imaging.ResizeGray(g, stripLen, stripThk)
 
 	in := make([]float64, stripSize)
 	var sum, sumSq float64
@@ -102,7 +106,7 @@ func StripInput(img image.Image, r image.Rectangle, vertical bool) []float64 {
 		std = 1
 	}
 	for i := range in {
-		in[i] = quantize((in[i] - mean) / std)
+		in[i] = fileio.Quantize((in[i] - mean) / std)
 	}
 	return in
 }
@@ -475,5 +479,5 @@ func readStripData(r io.Reader) ([]StripSample, error) {
 
 // ReadStripData は帯データ（1マス滑りの判定器）を io.Reader から読む。
 func ReadStripData(r io.Reader) ([]StripSample, error) {
-	return readStripData(asPeeker(r))
+	return readStripData(fileio.AsPeeker(r))
 }

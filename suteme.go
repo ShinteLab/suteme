@@ -13,7 +13,7 @@ import (
 
 // 既定の認識器ファイル名（training パッケージが書き出すものと同じ）。
 //
-// **入力ベクトルの作り方（CellToInput / gradientVector / resizeGray）を変えたら版を上げること。**
+// **入力ベクトルの作り方（CellToInput / gradientVector / ResizeGray）を変えたら版を上げること。**
 // MergeSamples は入力の内容でマージするので、表現の違うサンプルを同じファイルに
 // 混ぜると古いものが消えずに残り続ける。
 // v10: 駒の入力を外接矩形ではなくマスの中央の固定範囲から作るようにした（CellToInput 参照。
