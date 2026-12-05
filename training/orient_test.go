@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/recognize"
 )
 
 // TestMain は向き照合データの自動探索を止める。
@@ -17,7 +17,7 @@ import (
 // 評価は k-NN で測っており、k-NN は自分で `OrientationMatcher` を実装しているので
 // この既定は評価の数字には影響しない。
 func TestMain(m *testing.M) {
-	suteme.SetOrientMatcher(nil)
+	recognize.SetOrientMatcher(nil)
 	os.Exit(m.Run())
 }
 
@@ -27,7 +27,7 @@ func TestMain(m *testing.M) {
 //   - **空マスは入れない**（`PieceDistance` が読み飛ばすので太るだけ）
 //   - **等間隔に抜く**（先頭から詰めると古い局面の盤しか残らない）
 func TestBuildOrientDataThins(t *testing.T) {
-	var samples []suteme.TrainingSample
+	var samples []recognize.TrainingSample
 	// 歩を 100 件（0..99 を先頭の値に入れて、どれが選ばれたか分かるようにする）
 	for i := 0; i < 100; i++ {
 		samples = append(samples, sample(0, float64(i)))
@@ -38,7 +38,7 @@ func TestBuildOrientDataThins(t *testing.T) {
 	}
 	// 空は 50 件
 	for i := 0; i < 50; i++ {
-		samples = append(samples, sample(suteme.ClassEmpty, float64(2000+i)))
+		samples = append(samples, sample(recognize.ClassEmpty, float64(2000+i)))
 	}
 
 	got := BuildOrientData(samples, 10)
@@ -53,8 +53,8 @@ func TestBuildOrientDataThins(t *testing.T) {
 	if counts[1] != 3 {
 		t.Errorf("香は全 3 件残るはずが %d 件", counts[1])
 	}
-	if counts[suteme.ClassEmpty] != 0 {
-		t.Errorf("空マスが %d 件入っている（入れない約束）", counts[suteme.ClassEmpty])
+	if counts[recognize.ClassEmpty] != 0 {
+		t.Errorf("空マスが %d 件入っている（入れない約束）", counts[recognize.ClassEmpty])
 	}
 
 	// 等間隔＝先頭 10 件に固まっていないこと
@@ -91,25 +91,25 @@ func TestBuildOrientDataThins(t *testing.T) {
 // **k-NN のときに読みにいってはいけない**（自前で照合できるので、
 // 間引いたデータで上書きすると精度が落ちる）。
 func TestOrientMatcherFillsInForNN(t *testing.T) {
-	var samples []suteme.TrainingSample
+	var samples []recognize.TrainingSample
 	for i := 0; i < 4; i++ {
 		samples = append(samples, sample(i%2, float64(i)))
 	}
-	kn := suteme.NewKNN(samples)
-	if _, ok := interface{}(kn).(suteme.OrientationMatcher); !ok {
+	kn := recognize.NewKNN(samples)
+	if _, ok := interface{}(kn).(recognize.OrientationMatcher); !ok {
 		t.Fatal("k-NN が OrientationMatcher を実装していない")
 	}
 	// gobrain の Model は実装していない＝穴埋めが要る側
-	var m *suteme.Model
-	if _, ok := interface{}(m).(suteme.OrientationMatcher); ok {
+	var m *recognize.Model
+	if _, ok := interface{}(m).(recognize.OrientationMatcher); ok {
 		t.Error("Model が OrientationMatcher を実装している（前提が変わった）")
 	}
 
 	// **型付きの nil を渡しても落ちない。**
 	// NewKNN は空なら nil を返すので、SetOrientMatcher に nil の *KNN が
 	// 入りうる（インタフェース越しでは nil 判定にかからない）
-	var empty *suteme.KNN
-	var om suteme.OrientationMatcher = empty
+	var empty *recognize.KNN
+	var om recognize.OrientationMatcher = empty
 	if om == nil {
 		t.Fatal("型付き nil がインタフェースの nil になっている（前提が変わった）")
 	}

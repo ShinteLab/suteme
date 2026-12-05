@@ -1,6 +1,7 @@
 package suteme
 
 import (
+	"github.com/ShinteLab/suteme/internal/recognize"
 	"strings"
 	"testing"
 
@@ -14,7 +15,7 @@ func TestRecognizeDebug(t *testing.T) {
 		{Row: 2, Col: 3, Gote: true},
 		{Row: 6, Col: 5},
 	})
-	p := &testutil.StubPredictor{Class: LabelToClass("K")}
+	p := &testutil.StubPredictor{Class: recognize.LabelToClass("K")}
 
 	r, err := Recognize(img, WithPredictor(p))
 	if err != nil {
@@ -48,7 +49,7 @@ func TestRecognizeDebug(t *testing.T) {
 	if gote.Category != CellPieceDown || gote.Piece != "k" {
 		t.Errorf("(2,3) = %+v, want 後手の k", *gote)
 	}
-	if gote.Class != LabelToClass("K") || gote.Confidence != 1.0 {
+	if gote.Class != recognize.LabelToClass("K") || gote.Confidence != 1.0 {
 		t.Errorf("(2,3) の推論結果 = class %d conf %v", gote.Class, gote.Confidence)
 	}
 	if sente := d.Cell(6, 5); sente.Category != CellPieceUp || sente.Piece != "K" {

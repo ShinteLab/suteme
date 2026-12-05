@@ -1,30 +1,34 @@
-package suteme
+package training
 
 import (
 	"image"
 	"image/color"
 
+	"github.com/ShinteLab/suteme/internal/detect"
 	"github.com/ShinteLab/suteme/internal/imaging"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
-type AnalyzeResult struct {
+// analyzeResult は解析タブで出す検出結果（エッジ画像と盤の外枠）。
+type analyzeResult struct {
 	Edges *image.Gray
-	Board *BoardRegion
+	Board *region.BoardRegion
 }
 
-func Analyze(img image.Image) *AnalyzeResult {
+// analyze は画像のエッジと盤の外枠を求める。
+func analyze(img image.Image) *analyzeResult {
 	gray := imaging.ConvertGray(img)
 	blurred := imaging.BoxBlur(gray, 2)
 	edges := imaging.Sobel(blurred)
-	board := DetectBoard(img)
+	board := detect.DetectBoard(img)
 
-	return &AnalyzeResult{
+	return &analyzeResult{
 		Edges: edges,
 		Board: board,
 	}
 }
 
-func (r *AnalyzeResult) DrawBoard(src image.Image) *image.RGBA {
+func (r *analyzeResult) drawBoard(src image.Image) *image.RGBA {
 	out := imaging.CloneRGBA(src)
 	if r.Board == nil {
 		return out

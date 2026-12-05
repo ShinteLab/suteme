@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/recognize"
 )
 
 // TestLookHoldout は**見た目ホールドアウト**（その盤を丸ごと学習から外す）の成績を測る。
@@ -40,7 +41,7 @@ func TestLookHoldout(t *testing.T) {
 		}
 		s := tg.snap
 		m := EvalMetrics{}
-		if g, _, err := recognizeGrid(tg.img, suteme.Predictor(kn), suteme.WithRect(s.Min.X, s.Min.Y, s.Max.X, s.Max.Y)); err == nil {
+		if g, _, err := recognizeGrid(tg.img, recognize.Predictor(kn), suteme.WithRect(s.Min.X, s.Min.Y, s.Max.X, s.Max.Y)); err == nil {
 			m = gradeBoard(tg.want, g)
 		}
 		total.add(m)

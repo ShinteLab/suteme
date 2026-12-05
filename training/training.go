@@ -15,11 +15,11 @@ import (
 
 	"github.com/goml/gobrain"
 
-	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/recognize"
 )
 
 // Train は学習データから gobrain FeedForward モデルを訓練する
-func Train(data *suteme.TrainingData) *suteme.Model {
+func Train(data *recognize.TrainingData) *recognize.Model {
 	return TrainWithProgress(data, nil)
 }
 
@@ -31,15 +31,15 @@ const nnEpochs = 300
 // **gobrain の Train を 1 エポックずつ呼ぶのは 300 エポックを一度に呼ぶのと同じ**
 // （中身はエポックの数だけ全パターンを順に流す for ループで、呼び出しをまたぐ状態は
 // 重みとモメンタムだけ＝どちらも FeedForward に残る）
-func TrainWithProgress(data *suteme.TrainingData, epoch func(int)) *suteme.Model {
+func TrainWithProgress(data *recognize.TrainingData, epoch func(int)) *recognize.Model {
 	if len(data.Samples) == 0 {
 		return nil
 	}
 
-	numClasses := suteme.NumClasses
+	numClasses := recognize.NumClasses
 
 	ff := &gobrain.FeedForward{}
-	ff.Init(suteme.InputSize, suteme.InputSize/4, numClasses)
+	ff.Init(recognize.InputSize, recognize.InputSize/4, numClasses)
 
 	// クラス順に並んだまま渡すと逐次学習が最後のクラスに引きずられるためシャッフルする
 	perm := rand.Perm(len(data.Samples))
@@ -60,15 +60,15 @@ func TrainWithProgress(data *suteme.TrainingData, epoch func(int)) *suteme.Model
 		}
 	}
 
-	return &suteme.Model{NN: ff}
+	return &recognize.Model{NN: ff}
 }
 
 // BalanceData はクラス偏りを軽減する
 // 中央値の3倍を上限に多数クラスをダウンサンプルし、
 // 中央値未満の少数クラスは複製で中央値までオーバーサンプルする。
 // （最少クラス基準だと、1枚しかない駒種があるだけで全データが捨てられてしまう）
-func BalanceData(samples []suteme.TrainingSample) []suteme.TrainingSample {
-	byClass := make(map[int][]suteme.TrainingSample)
+func BalanceData(samples []recognize.TrainingSample) []recognize.TrainingSample {
+	byClass := make(map[int][]recognize.TrainingSample)
 	for _, s := range samples {
 		byClass[s.Label] = append(byClass[s.Label], s)
 	}
@@ -88,7 +88,7 @@ func BalanceData(samples []suteme.TrainingSample) []suteme.TrainingSample {
 		maxCount = 20
 	}
 
-	result := make([]suteme.TrainingSample, 0, len(samples))
+	result := make([]recognize.TrainingSample, 0, len(samples))
 	for _, ss := range byClass {
 		switch {
 		case len(ss) > maxCount:
@@ -115,13 +115,13 @@ func BalanceData(samples []suteme.TrainingSample) []suteme.TrainingSample {
 // /api/train は毎回「既存ファイルの全件 + メモリ上の全セッションのラベル」を
 // 保存し直すため、これを通さないと学習を押すたびに同じサンプルが積み上がる。
 // 同じ画像の同じマスからは同じ入力ベクトルが得られるので、内容が重複判定になる。
-func MergeSamples(groups ...[]suteme.TrainingSample) []suteme.TrainingSample {
+func MergeSamples(groups ...[]recognize.TrainingSample) []recognize.TrainingSample {
 	total := 0
 	for _, g := range groups {
 		total += len(g)
 	}
 	buckets := make(map[uint64][]int, total)
-	result := make([]suteme.TrainingSample, 0, total)
+	result := make([]recognize.TrainingSample, 0, total)
 
 	for _, g := range groups {
 		for _, s := range g {
@@ -176,17 +176,17 @@ func equalInput(a, b []float64) bool {
 }
 
 // ClassDistribution はクラスごとのサンプル数を返す
-func ClassDistribution(samples []suteme.TrainingSample) map[string]int {
+func ClassDistribution(samples []recognize.TrainingSample) map[string]int {
 	dist := map[string]int{}
 	for _, s := range samples {
-		dist[suteme.ClassToLabel(s.Label)]++
+		dist[recognize.ClassToLabel(s.Label)]++
 	}
 	return dist
 }
 
 // SaveModel は学習済みモデルをJSONファイルに保存する
-// （読み込みは推論側の suteme.LoadModel が担当）
-func SaveModel(path string, m *suteme.Model) error {
+// （読み込みは推論側の recognize.LoadModel が担当）
+func SaveModel(path string, m *recognize.Model) error {
 	f, err := os.Create(path)
 	if err != nil {
 		return err

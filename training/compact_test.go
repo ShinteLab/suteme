@@ -10,7 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/detect"
+	"github.com/ShinteLab/suteme/internal/recognize"
 )
 
 // writeStrip はカレントに帯の教師データを 2 本書く。
@@ -21,11 +22,11 @@ func writeStrip(t *testing.T) {
 	for i := range strip.Pix {
 		strip.Pix[i] = uint8(i % 251)
 	}
-	in := suteme.StripInput(strip, strip.Bounds(), false)
+	in := detect.StripInput(strip, strip.Bounds(), false)
 	if in == nil {
 		t.Fatal("帯の入力が作れない")
 	}
-	if err := suteme.SaveStripData(stripFile, []suteme.StripSample{
+	if err := detect.SaveStripData(stripFile, []detect.StripSample{
 		{Input: in, Board: true},
 		{Input: in, Board: false},
 	}); err != nil {
@@ -33,9 +34,9 @@ func writeStrip(t *testing.T) {
 	}
 }
 
-func writeSamples(t *testing.T, path string, samples []suteme.TrainingSample) {
+func writeSamples(t *testing.T, path string, samples []recognize.TrainingSample) {
 	t.Helper()
-	if err := suteme.SaveTrainingData(path, &suteme.TrainingData{Samples: samples}); err != nil {
+	if err := recognize.SaveTrainingData(path, &recognize.TrainingData{Samples: samples}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -46,12 +47,12 @@ func writeSamples(t *testing.T, path string, samples []suteme.TrainingSample) {
 // 空を読み飛ばすので落とすが、こちらは k-NN 本体なので
 // `ClassEmpty` との一致で空を確定する（落とすと空判定が分類器頼みになる）。
 func TestBuildCompactKeepsEmpty(t *testing.T) {
-	var samples []suteme.TrainingSample
+	var samples []recognize.TrainingSample
 	for i := 0; i < 40; i++ {
 		samples = append(samples, sample(0, float64(i)))
 	}
 	for i := 0; i < 40; i++ {
-		samples = append(samples, sample(suteme.ClassEmpty, float64(100+i)))
+		samples = append(samples, sample(recognize.ClassEmpty, float64(100+i)))
 	}
 
 	got := BuildCompactData(samples, 10)
@@ -62,8 +63,8 @@ func TestBuildCompactKeepsEmpty(t *testing.T) {
 	if counts[0] != 10 {
 		t.Errorf("歩が %d 件（上限 10）", counts[0])
 	}
-	if counts[suteme.ClassEmpty] != 10 {
-		t.Errorf("空マスが %d 件（10 件残るはず）", counts[suteme.ClassEmpty])
+	if counts[recognize.ClassEmpty] != 10 {
+		t.Errorf("空マスが %d 件（10 件残るはず）", counts[recognize.ClassEmpty])
 	}
 	if got := BuildOrientData(samples, 10); len(got) != 10 {
 		t.Errorf("向き照合用は空を落として 10 件のはずが %d 件", len(got))
@@ -75,11 +76,11 @@ func TestBuildCompactKeepsEmpty(t *testing.T) {
 func TestExportCompactWritesSet(t *testing.T) {
 	chdirTemp(t)
 
-	var samples []suteme.TrainingSample
+	var samples []recognize.TrainingSample
 	for i := 0; i < 30; i++ {
 		samples = append(samples, sample(i%3, float64(i)))
 	}
-	writeSamples(t, suteme.DefaultDataFile, samples)
+	writeSamples(t, recognize.DefaultDataFile, samples)
 	writeStrip(t)
 
 	files, err := ExportCompact(2)
@@ -91,8 +92,8 @@ func TestExportCompactWritesSet(t *testing.T) {
 	}
 
 	// 間引いたものが dist/ に、正式名で入っている
-	dst := filepath.Join(distDir, suteme.DefaultDataFile)
-	got, err := suteme.LoadTrainingData(dst)
+	dst := filepath.Join(distDir, recognize.DefaultDataFile)
+	got, err := recognize.LoadTrainingData(dst)
 	if err != nil {
 		t.Fatalf("%s が読めない: %v", dst, err)
 	}
@@ -101,7 +102,7 @@ func TestExportCompactWritesSet(t *testing.T) {
 	}
 
 	// **手元の全件はそのまま**
-	orig, err := suteme.LoadTrainingData(suteme.DefaultDataFile)
+	orig, err := recognize.LoadTrainingData(recognize.DefaultDataFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +111,7 @@ func TestExportCompactWritesSet(t *testing.T) {
 	}
 
 	// 帯はそのまま複製されている
-	strips, err := suteme.LoadStripData(filepath.Join(distDir, stripFile))
+	strips, err := detect.LoadStripData(filepath.Join(distDir, stripFile))
 	if err != nil {
 		t.Fatalf("帯が読めない: %v", err)
 	}
@@ -123,7 +124,7 @@ func TestExportCompactWritesSet(t *testing.T) {
 // （判定器が無くても検出は動くので、そこで止める理由が無い）。
 func TestExportCompactWithoutStrip(t *testing.T) {
 	chdirTemp(t)
-	writeSamples(t, suteme.DefaultDataFile, []suteme.TrainingSample{sample(0, 1), sample(1, 2)})
+	writeSamples(t, recognize.DefaultDataFile, []recognize.TrainingSample{sample(0, 1), sample(1, 2)})
 
 	files, err := ExportCompact(1)
 	if err != nil {
@@ -143,12 +144,12 @@ func TestExportCompactWithoutStrip(t *testing.T) {
 //   - **データディレクトリそのものへは書かない**（正式名で書くので全件を上書きしてしまう）
 func TestExportCompactToGzip(t *testing.T) {
 	chdirTemp(t)
-	writeSamples(t, suteme.DefaultDataFile, []suteme.TrainingSample{sample(0, 1), sample(1, 2), sample(1, 3)})
+	writeSamples(t, recognize.DefaultDataFile, []recognize.TrainingSample{sample(0, 1), sample(1, 2), sample(1, 3)})
 	writeStrip(t)
 
 	out := t.TempDir()
-	stale := filepath.Join(out, suteme.DefaultDataFile)
-	writeSamples(t, stale, []suteme.TrainingSample{sample(0, 9)})
+	stale := filepath.Join(out, recognize.DefaultDataFile)
+	writeSamples(t, stale, []recognize.TrainingSample{sample(0, 9)})
 	other := filepath.Join(out, "keep.txt")
 	if err := os.WriteFile(other, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
@@ -164,7 +165,7 @@ func TestExportCompactToGzip(t *testing.T) {
 		t.Errorf("知らないファイルが消えた: %v", err)
 	}
 
-	f, err := os.Open(filepath.Join(out, suteme.DefaultDataFile+".gz"))
+	f, err := os.Open(filepath.Join(out, recognize.DefaultDataFile+".gz"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +174,7 @@ func TestExportCompactToGzip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := suteme.PredictorFrom(zr, "test")
+	p, err := recognize.PredictorFrom(zr, "test")
 	if err != nil || p == nil {
 		t.Fatalf("展開して読めない: %v", err)
 	}
@@ -206,7 +207,7 @@ func TestExportCompactRejectsBadInput(t *testing.T) {
 	if _, err := ExportCompact(10); err == nil {
 		t.Error("学習データが無いのにエラーにならない")
 	}
-	writeSamples(t, suteme.DefaultDataFile, []suteme.TrainingSample{sample(0, 1)})
+	writeSamples(t, recognize.DefaultDataFile, []recognize.TrainingSample{sample(0, 1)})
 	if _, err := ExportCompact(0); err == nil {
 		t.Error("1クラス 0 件を断っていない")
 	}
@@ -215,7 +216,7 @@ func TestExportCompactRejectsBadInput(t *testing.T) {
 // TestExportHandler は API の入口を確かめる（本文なしで既定値が効くこと）
 func TestExportHandler(t *testing.T) {
 	chdirTemp(t)
-	writeSamples(t, suteme.DefaultDataFile, []suteme.TrainingSample{sample(0, 1), sample(1, 2)})
+	writeSamples(t, recognize.DefaultDataFile, []recognize.TrainingSample{sample(0, 1), sample(1, 2)})
 
 	req := httptest.NewRequest(http.MethodPost, "/api/export", nil)
 	w := httptest.NewRecorder()
@@ -241,8 +242,8 @@ func TestExportHandler(t *testing.T) {
 		t.Errorf("応答が変: %+v", res)
 	}
 	// **受け取る側がそのまま使える名前で出ること**（LoadPredictor は決め打ち）
-	if res.Files[0].Name != suteme.DefaultDataFile {
-		t.Errorf("ファイル名が %s（%s のはず）", res.Files[0].Name, suteme.DefaultDataFile)
+	if res.Files[0].Name != recognize.DefaultDataFile {
+		t.Errorf("ファイル名が %s（%s のはず）", res.Files[0].Name, recognize.DefaultDataFile)
 	}
 
 	// GET は受けない

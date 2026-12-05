@@ -24,6 +24,11 @@ import (
 	"github.com/ShinteLab/core/sfen"
 	shinteweb "github.com/ShinteLab/core/web"
 	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/classify"
+	"github.com/ShinteLab/suteme/internal/detect"
+	"github.com/ShinteLab/suteme/internal/imaging"
+	"github.com/ShinteLab/suteme/internal/recognize"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 //go:embed static
@@ -31,7 +36,7 @@ var static embed.FS
 
 type session struct {
 	Original image.Image
-	Result   *suteme.AnalyzeResult
+	Result   *analyzeResult
 	BoardImg *image.RGBA
 	// BoundsBy は今の盤面座標を**誰が決めたか**（detect / manual / 空＝不明）。
 	// 保存時にそのまま履歴へ移す。**画面から送られた値を保存時に受け取る形に
@@ -154,8 +159,8 @@ func saveHistoryFile(h *HistoryData) {
 var (
 	sessions = make(map[string]*session)
 	mu       sync.RWMutex
-	model    *suteme.Model
-	knn      *suteme.KNN
+	model    *recognize.Model
+	knn      *recognize.KNN
 	// nnStale: 学習データを更新したのに gobrain NN を学習し直していない状態。
 	// 比較用 SFEN（sfen_nn）が古いモデルの出力であることを画面に出すために持つ
 	nnStale bool
@@ -167,12 +172,12 @@ var (
 	//   混入しているため使用しない）
 	// **v3 の JSON は内容としては v4 と同じなので読み込みだけ受け付ける**
 	// （loadExistingTrainingData）。書き出しは常に dataFile。
-	dataFile  = suteme.DefaultDataFile
-	modelFile = suteme.DefaultModelFile
+	dataFile  = recognize.DefaultDataFile
+	modelFile = recognize.DefaultModelFile
 	// stripFile は盤の縁の帯の教師データ。**駒種の学習データとは別**
-	stripFile = suteme.DefaultStripFile
+	stripFile = detect.DefaultStripFile
 	// orientFile は向きの回転照合だけを担う間引きデータ（配布用。training/orient.go）
-	orientFile = suteme.DefaultOrientFile
+	orientFile = recognize.DefaultOrientFile
 	modelLock  sync.RWMutex
 	historyMu  sync.RWMutex
 	// trainMu は学習データ（training_data・帯・向き照合）の読み込み → マージ → 保存を 1 本ずつ通す。
@@ -186,8 +191,8 @@ var (
 )
 
 // Serve はラベリング・学習用のWebサーバを起動する
-// 起動時にカレントディレクトリの学習データ（suteme.DefaultDataFile）と
-// NN モデル（suteme.DefaultModelFile）を自動ロードする。
+// 起動時にカレントディレクトリの学習データ（recognize.DefaultDataFile）と
+// NN モデル（recognize.DefaultModelFile）を自動ロードする。
 // **ファイル名を直に書かないこと**（版が上がると嘘になる）
 //
 // 全インターフェースで "/" に載せる。待ち受けるアドレスや置き場所を選ぶなら ServeWith。
@@ -243,15 +248,15 @@ func ServeWith(o ServeOptions) error {
 	// 学習データがあれば k-NN を構築（学習処理は不要）
 	data, dataPath := loadExistingTrainingData()
 	if data != nil {
-		if kn := suteme.NewKNN(data.Samples); kn != nil {
+		if kn := recognize.NewKNN(data.Samples); kn != nil {
 			knn = kn
 			logger().Info("Built k-NN", "samples", kn.Len(), "file", dataPath)
 		}
 	}
 	// 盤の縁の帯の判定器（1マス滑りの補正）。無ければ補正しないだけ
-	if ss, err := suteme.LoadStripData(stripFile); err == nil {
-		if j := suteme.NewStripJudge(ss); j != nil {
-			suteme.SetStripJudge(j)
+	if ss, err := detect.LoadStripData(stripFile); err == nil {
+		if j := detect.NewStripJudge(ss); j != nil {
+			detect.SetStripJudge(j)
 			logger().Info("Loaded strip judge", "file", stripFile, "strips", j.Samples())
 		}
 	}
@@ -263,7 +268,7 @@ func ServeWith(o ServeOptions) error {
 	go warmStripCache()
 
 	// 起動時に保存済みモデルを読み込む
-	if m, err := suteme.LoadModel(modelFile); err == nil {
+	if m, err := recognize.LoadModel(modelFile); err == nil {
 		model = m
 		// NN は既定では学習し直さないので、前回の起動より前に置き去りになっている
 		// ことがある。学習データより古ければ比較用 SFEN に断りを出す
@@ -322,9 +327,9 @@ func ServeWith(o ServeOptions) error {
 // loadExistingTrainingData は既存の学習データを読む。dataFile（v4）が無ければ
 // 旧版（v3 の JSON）を探す。**書き出しは常に dataFile なので、一度学習すれば移る。**
 // 見つからなければ nil を返す。戻り値の 2 つ目は読み込み元のパス
-func loadExistingTrainingData() (*suteme.TrainingData, string) {
-	for _, path := range append([]string{dataFile}, suteme.LegacyDataFiles...) {
-		data, err := suteme.LoadTrainingData(path)
+func loadExistingTrainingData() (*recognize.TrainingData, string) {
+	for _, path := range append([]string{dataFile}, recognize.LegacyDataFiles...) {
+		data, err := recognize.LoadTrainingData(path)
 		if err != nil {
 			if !os.IsNotExist(err) {
 				logger().Error("学習データが読めません", "file", path, "err", err)
@@ -351,7 +356,7 @@ func olderThan(a, b string) bool {
 
 // currentPredictor は使用する推論器を返す（k-NN 優先、なければ gobrain NN）
 // どちらも無い場合は nil
-func currentPredictor() suteme.Predictor {
+func currentPredictor() recognize.Predictor {
 	modelLock.RLock()
 	defer modelLock.RUnlock()
 	if knn != nil {
@@ -366,7 +371,7 @@ func currentPredictor() suteme.Predictor {
 // predictCells は全マスの「空/手前/奥」と駒種候補を **1 回の判断から** 返す。
 // 盤面未検出なら両方 nil、推論器が無ければ候補だけ nil（色分けは返す）。
 //
-// **色分け（categories）を `suteme.ClassifyBoard` で別に作ってはいけない。**
+// **色分け（categories）を `classify.ClassifyBoard` で別に作ってはいけない。**
 // あちらは画像処理だけの一次判定で、**向きを回転照合で決め直さないし、
 // 推論器の空クラスによる覆しも通らない**。同じレスポンスに載る候補
 // （suggestions）や保存される SFEN と食い違うので、画面では
@@ -406,16 +411,16 @@ func predictCells(s *session) (*[9][9]int, *[9][9]map[string]interface{}) {
 			continue
 		}
 		cats[row][col] = int(c.Category)
-		if c.Category == suteme.CellEmpty {
-			grid[row][col] = map[string]interface{}{"label": suteme.EmptyLabel, "confidence": 95}
+		if c.Category == classify.CellEmpty {
+			grid[row][col] = map[string]interface{}{"label": recognize.EmptyLabel, "confidence": 95}
 			continue
 		}
 		// 推論器が空と言うなら分類より優先する（RecognizeBoard と同じ判断）。
 		// **色分けも一緒に覆す。** 覆さないと「空と書いてあるのに赤いマス」になる
-		if c.Class == suteme.ClassEmpty {
-			cats[row][col] = int(suteme.CellEmpty)
+		if c.Class == recognize.ClassEmpty {
+			cats[row][col] = int(classify.CellEmpty)
 			grid[row][col] = map[string]interface{}{
-				"label":      suteme.EmptyLabel,
+				"label":      recognize.EmptyLabel,
 				"confidence": int(c.Confidence * 100),
 			}
 			continue
@@ -432,8 +437,8 @@ func predictCells(s *session) (*[9][9]int, *[9][9]map[string]interface{}) {
 // 駒種を推論しないので速く、並列にする必要は無い
 func classifyCellsOnly(s *session) *[9][9]int {
 	var cats [9][9]int
-	bc := suteme.BoardColor(s.Original, s.Result.Board)
-	bo := suteme.NewBoardOrient(s.Original, s.Result.Board, bc)
+	bc := region.BoardColor(s.Original, s.Result.Board)
+	bo := recognize.NewBoardOrient(s.Original, s.Result.Board, bc)
 	for row := 0; row < 9; row++ {
 		for col := 0; col < 9; col++ {
 			cell := s.Result.Board.ExtractCell(s.Original, row, col)
@@ -480,8 +485,8 @@ func handleAnalyze(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result := suteme.Analyze(img)
-	boardImg := result.DrawBoard(img)
+	result := analyze(img)
+	boardImg := result.drawBoard(img)
 
 	sess := &session{
 		Original: img,
@@ -494,7 +499,7 @@ func handleAnalyze(w http.ResponseWriter, r *http.Request) {
 	hasBoard := result.Board != nil
 	confidence := 0.0
 	if hasBoard {
-		confidence = suteme.ValidateBoard(img, result.Board)
+		confidence = detect.ValidateBoard(img, result.Board)
 	}
 
 	logger().Info("session", "id", id, "board", hasBoard, "confidence", fmt.Sprintf("%.0f%%", confidence*100))
@@ -1003,11 +1008,11 @@ func handleSetBoard(w http.ResponseWriter, r *http.Request) {
 		// **寄せた結果はレスポンスの `bounds` で画面に返る**ので、
 		// 人は実際に使われた座標を見て、必要ならもう一度引き直せる。
 		// 格子が読めなければ引いた枠がそのまま残る。
-		br := suteme.SnapToGrid(s.Original,
-			suteme.BoardRegionFromRect(req.X1, req.Y1, req.X2, req.Y2))
+		br := detect.SnapToGrid(s.Original,
+			region.BoardRegionFromRect(req.X1, req.Y1, req.X2, req.Y2))
 		s.Result.Board = br
 		s.BoundsBy = normalizeBoundsBy(req.By)
-		s.BoardImg = s.Result.DrawBoard(s.Original)
+		s.BoardImg = s.Result.drawBoard(s.Original)
 	}
 	mu.Unlock()
 
@@ -1147,10 +1152,10 @@ func handleExport(w http.ResponseWriter, r *http.Request) {
 }
 
 // countEmpty は空マスのサンプル数を数える
-func countEmpty(samples []suteme.TrainingSample) int {
+func countEmpty(samples []recognize.TrainingSample) int {
 	n := 0
 	for _, s := range samples {
-		if s.Label == suteme.ClassEmpty {
+		if s.Label == recognize.ClassEmpty {
 			n++
 		}
 	}
@@ -1185,9 +1190,9 @@ type entryResult struct {
 // 1 局面ずつ作った場合と同じ（`MergeSamples` は後勝ちなので、並びが変わると
 // 同じ入力に違うラベルが付いたときの勝ち負けが変わる）。
 // 終わった局面の数は job に数える（並列なので、どの局面が終わったかの順は決まらない）
-func samplesFromEntries(ids []string, byID map[string]HistoryEntry, job *trainJob) ([]entryResult, []suteme.TrainingSample) {
+func samplesFromEntries(ids []string, byID map[string]HistoryEntry, job *trainJob) ([]entryResult, []recognize.TrainingSample) {
 	results := make([]entryResult, len(ids))
-	per := make([][]suteme.TrainingSample, len(ids))
+	per := make([][]recognize.TrainingSample, len(ids))
 	job.setPhase(phaseExtract, len(ids))
 	parallelIndex(len(ids), min(runtime.GOMAXPROCS(0), max(len(ids), 1)), func(i int) {
 		defer job.step()
@@ -1213,7 +1218,7 @@ func samplesFromEntries(ids []string, byID map[string]HistoryEntry, job *trainJo
 		empty := countEmpty(samples)
 		results[i].Pieces, results[i].Empty = len(samples)-empty, empty
 	})
-	var fresh []suteme.TrainingSample
+	var fresh []recognize.TrainingSample
 	for _, s := range per {
 		fresh = append(fresh, s...)
 	}
@@ -1224,7 +1229,7 @@ func samplesFromEntries(ids []string, byID map[string]HistoryEntry, job *trainJo
 // 学習サンプルを作る。空マスも ClassEmpty として含める
 // （グリッド線・木目で駒に見える空マスを被覆率では分離できないため）。
 // 盤面座標を shiftAugment の分だけずらしたクロップも一緒に作る。
-func samplesFromHistory(e HistoryEntry) ([]suteme.TrainingSample, error) {
+func samplesFromHistory(e HistoryEntry) ([]recognize.TrainingSample, error) {
 	f, err := os.Open(filepath.Join(dataDir, e.ID+".png"))
 	if err != nil {
 		return nil, fmt.Errorf("画像が読めません")
@@ -1247,22 +1252,22 @@ func samplesFromHistory(e HistoryEntry) ([]suteme.TrainingSample, error) {
 	// 人が引いた枠も同じ扱いにする。**枠の引き方（キャプチャの余白・
 	// 人の手加減）を学習データに持ち込まない**のがここの狙いで、
 	// 「手動指定はそのまま使う」（認識時の `WithRegion`）とは目的が違う。
-	var regions []*suteme.BoardRegion
+	var regions []*region.BoardRegion
 	if e.BoardBounds != nil {
 		b := e.BoardBounds
-		r := suteme.SnapToGrid(img, suteme.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2)).Bounds
+		r := detect.SnapToGrid(img, region.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2)).Bounds
 		for _, s := range shiftAugment {
-			regions = append(regions, suteme.BoardRegionFromRect(
+			regions = append(regions, region.BoardRegionFromRect(
 				r.Min.X+s[0], r.Min.Y+s[1], r.Max.X+s[0], r.Max.Y+s[1]))
 		}
 	} else {
 		// 盤面座標を持たない古いエントリは自動検出に頼る。
 		// 検出座標自体が信用しきれないのでずらした版は作らない
-		br := suteme.DetectBoard(img)
-		if br == nil || suteme.ValidateBoard(img, br) < 0.5 {
+		br := detect.DetectBoard(img)
+		if br == nil || detect.ValidateBoard(img, br) < 0.5 {
 			return nil, fmt.Errorf("盤面座標が保存されておらず、自動検出もできません")
 		}
-		regions = []*suteme.BoardRegion{br}
+		regions = []*region.BoardRegion{br}
 	}
 
 	fields := strings.Fields(e.SFEN)
@@ -1270,7 +1275,7 @@ func samplesFromHistory(e HistoryEntry) ([]suteme.TrainingSample, error) {
 		return nil, fmt.Errorf("SFEN が空です")
 	}
 
-	var samples []suteme.TrainingSample
+	var samples []recognize.TrainingSample
 	for _, br := range regions {
 		s, err := samplesFromRegion(img, br, fields[0])
 		if err != nil {
@@ -1285,11 +1290,11 @@ func samplesFromHistory(e HistoryEntry) ([]suteme.TrainingSample, error) {
 }
 
 // samplesFromRegion は1つの盤面座標から81マス分の学習サンプルを作る
-func samplesFromRegion(img image.Image, br *suteme.BoardRegion, board string) ([]suteme.TrainingSample, error) {
+func samplesFromRegion(img image.Image, br *region.BoardRegion, board string) ([]recognize.TrainingSample, error) {
 	// SFEN の解析は core/sfen に委譲する（駒文字の対応表を持たない）。
 	// ParseBoard は駒のあるマスだけを呼ぶので、埋まったマスを記録しておき
 	// 残りを空マスとして補う
-	var samples []suteme.TrainingSample
+	var samples []recognize.TrainingSample
 	var occupied [9][9]bool
 	err := sfen.ParseBoard(board, func(rank, file, base int, black, promoted bool) {
 		if rank < 0 || rank >= 9 || file < 0 || file >= 9 {
@@ -1302,8 +1307,8 @@ func samplesFromRegion(img image.Image, br *suteme.BoardRegion, board string) ([
 		if promoted {
 			label = "+" + label
 		}
-		class := suteme.LabelToClass(label)
-		if class < 0 || class == suteme.ClassEmpty {
+		class := recognize.LabelToClass(label)
+		if class < 0 || class == recognize.ClassEmpty {
 			return
 		}
 		cell := br.ExtractCell(img, rank, file)
@@ -1313,10 +1318,10 @@ func samplesFromRegion(img image.Image, br *suteme.BoardRegion, board string) ([
 		occupied[rank][file] = true
 		// 後手は180度回転して先手向きに正規化する（推論時と揃える）
 		if !black {
-			cell = suteme.Rotate180(cell)
+			cell = imaging.Rotate180(cell)
 		}
-		samples = append(samples, suteme.TrainingSample{
-			Input: suteme.SampleInput(cell, class),
+		samples = append(samples, recognize.TrainingSample{
+			Input: recognize.SampleInput(cell, class),
 			Label: class,
 		})
 	})
@@ -1334,9 +1339,9 @@ func samplesFromRegion(img image.Image, br *suteme.BoardRegion, board string) ([
 			if cell == nil {
 				continue
 			}
-			samples = append(samples, suteme.TrainingSample{
-				Input: suteme.SampleInput(cell, suteme.ClassEmpty),
-				Label: suteme.ClassEmpty,
+			samples = append(samples, recognize.TrainingSample{
+				Input: recognize.SampleInput(cell, recognize.ClassEmpty),
+				Label: recognize.ClassEmpty,
 			})
 		}
 	}
@@ -1361,7 +1366,7 @@ func samplesFromRegion(img image.Image, br *suteme.BoardRegion, board string) ([
 // 先に保存したほうのサンプルを上書きして消していた。
 // NN の学習は数分〜数十分かかるので `trainMu` の外で回し、**同時に回すのは 1 本だけ**（`nnMu`）。
 // 回っている間に NN を頼まれたら、学習データの更新だけをして NN は飛ばす（`nn_busy`）
-func trainAndSave(fresh []suteme.TrainingSample, trainNN bool, job *trainJob) (map[string]interface{}, error) {
+func trainAndSave(fresh []recognize.TrainingSample, trainNN bool, job *trainJob) (map[string]interface{}, error) {
 	data, gen, res, err := mergeTrainingData(fresh, job)
 	if err != nil {
 		return nil, err
@@ -1400,7 +1405,7 @@ func trainAndSave(fresh []suteme.TrainingSample, trainNN bool, job *trainJob) (m
 	logger().Info("Training", "raw", len(data.Samples), "balanced", len(balanced))
 
 	job.setPhase(phaseNN, nnEpochs)
-	m := TrainWithProgress(&suteme.TrainingData{Samples: balanced}, func(int) { job.step() })
+	m := TrainWithProgress(&recognize.TrainingData{Samples: balanced}, func(int) { job.step() })
 	SaveModel(modelFile, m)
 
 	modelLock.Lock()
@@ -1419,14 +1424,14 @@ func trainAndSave(fresh []suteme.TrainingSample, trainNN bool, job *trainJob) (m
 // mergeTrainingData は既存の学習データに fresh をマージして保存し、k-NN・帯・向き照合を作り直す。
 // **`trainMu` を持ったまま全部を通す**（trainAndSave）。戻り値は保存した学習データ・
 // その世代（`dataGen`）・画面に返す結果
-func mergeTrainingData(fresh []suteme.TrainingSample, job *trainJob) (*suteme.TrainingData, uint64, map[string]interface{}, error) {
+func mergeTrainingData(fresh []recognize.TrainingSample, job *trainJob) (*recognize.TrainingData, uint64, map[string]interface{}, error) {
 	job.setPhase(phaseWait, 0) // 別の人の学習が書いている間は待つ
 	trainMu.Lock()
 	defer trainMu.Unlock()
 	job.setPhase(phaseMerge, 0)
 
 	// 既存の学習データを読み込む（v4 が無ければ旧版から引き継ぐ）
-	var existing []suteme.TrainingSample
+	var existing []recognize.TrainingSample
 	if e, path := loadExistingTrainingData(); e != nil {
 		existing = e.Samples
 		logger().Info("Loaded existing samples", "samples", len(existing), "file", path)
@@ -1443,7 +1448,7 @@ func mergeTrainingData(fresh []suteme.TrainingSample, job *trainJob) (*suteme.Tr
 	// これが無いと「学習」を押すたびに同じサンプルが二重に積まれる
 	// （毎回「既存ファイルの全件 + 今回分」を保存し直すため）。
 	beforeMerge := len(existing) + len(fresh)
-	var data suteme.TrainingData
+	var data recognize.TrainingData
 	data.Samples = MergeSamples(existing, fresh)
 	duplicates := beforeMerge - len(data.Samples)
 	if duplicates > 0 {
@@ -1456,12 +1461,12 @@ func mergeTrainingData(fresh []suteme.TrainingSample, job *trainJob) (*suteme.Tr
 
 	// 学習データを保存（生データ全件）。**これに失敗したら先へ進まない。**
 	// ラベル付けした正解が消えたのに「学習完了」と出るのが一番まずい
-	if err := suteme.SaveTrainingData(dataFile, &data); err != nil {
+	if err := recognize.SaveTrainingData(dataFile, &data); err != nil {
 		return nil, 0, nil, fmt.Errorf("学習データを保存できませんでした: %w", err)
 	}
 
 	// k-NN は生データから即再構築（学習不要）
-	kn := suteme.NewKNN(data.Samples)
+	kn := recognize.NewKNN(data.Samples)
 	modelLock.Lock()
 	if kn != nil {
 		knn = kn
@@ -1507,10 +1512,10 @@ func mergeTrainingData(fresh []suteme.TrainingSample, job *trainJob) (*suteme.Tr
 }
 
 // filterByInputSize は入力長が合わないサンプルを取り除き、除いた件数を返す
-func filterByInputSize(samples []suteme.TrainingSample) ([]suteme.TrainingSample, int) {
+func filterByInputSize(samples []recognize.TrainingSample) ([]recognize.TrainingSample, int) {
 	valid := samples[:0]
 	for _, s := range samples {
-		if len(s.Input) == suteme.InputSize {
+		if len(s.Input) == recognize.InputSize {
 			valid = append(valid, s)
 		}
 	}
@@ -1552,7 +1557,7 @@ func handleRecognize(w http.ResponseWriter, r *http.Request) {
 	// 読んでおらず、そのためだけに 81マスを 1 マスずつ推論し直していた
 	// （学習データ全件で 1 回 1.8 秒。`RecognizeBoard` は並列で 0.15 秒）。
 	// マスごとの候補が要るなら `/api/analyze` / `/api/setboard` の suggestions を使う
-	sfen := suteme.RecognizeBoard(s.Original, s.Result.Board, m)
+	sfen := recognize.RecognizeBoard(s.Original, s.Result.Board, m)
 	validation := suteme.ValidatePieces(sfen)
 
 	resp := map[string]interface{}{
@@ -1568,7 +1573,7 @@ func handleRecognize(w http.ResponseWriter, r *http.Request) {
 	if usingKNN {
 		resp["engine"] = "knn"
 		if nnModel != nil {
-			resp["sfen_nn"] = suteme.RecognizeBoard(s.Original, s.Result.Board, nnModel)
+			resp["sfen_nn"] = recognize.RecognizeBoard(s.Original, s.Result.Board, nnModel)
 			// 学習データを更新したあと NN を回していないなら、この結果は古い
 			resp["nn_stale"] = stale
 		}

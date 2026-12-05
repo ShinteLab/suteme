@@ -40,6 +40,8 @@ import (
 	"sync"
 
 	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/detect"
+	"github.com/ShinteLab/suteme/internal/recognize"
 )
 
 const (
@@ -121,7 +123,7 @@ func loadNegativeImage(id string) (image.Image, error) {
 // 数えると誤検出率が実態より良く見える。
 //
 // 負例が 1 枚も無ければ nil を返す（記録に空の欄を作らない）。
-func evaluateNegatives(p suteme.Predictor) *NegativeEval {
+func evaluateNegatives(p recognize.Predictor) *NegativeEval {
 	ids := negativeIDs()
 	if len(ids) == 0 {
 		return nil
@@ -147,9 +149,9 @@ func evaluateNegatives(p suteme.Predictor) *NegativeEval {
 		case errors.Is(err, suteme.ErrBoardNotFound):
 			// 棄却された候補の信頼度も残す。**閾値ぎりぎりで落ちているのか
 			// 余裕があるのかは、これでないと分からない**
-			if br := suteme.DetectBoard(img); br != nil {
+			if br := detect.DetectBoard(img); br != nil {
 				res.Source = string(suteme.RegionFromDetect)
-				res.Confidence = suteme.ValidateBoard(img, br)
+				res.Confidence = detect.ValidateBoard(img, br)
 				res.X1, res.Y1 = br.Bounds.Min.X, br.Bounds.Min.Y
 				res.X2, res.Y2 = br.Bounds.Max.X, br.Bounds.Max.Y
 			}

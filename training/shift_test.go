@@ -9,7 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/recognize"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // 盤面座標を数px ずらしたときに認識がどれだけ崩れるかを測る。
@@ -36,7 +37,7 @@ func TestShiftRobustness(t *testing.T) {
 		t.Skip("局面が足りないのでスキップ")
 	}
 
-	byEntry := map[string][]suteme.TrainingSample{}
+	byEntry := map[string][]recognize.TrainingSample{}
 	for _, e := range h.Entries {
 		s, err := samplesFromHistory(e)
 		if err != nil {
@@ -54,11 +55,11 @@ func TestShiftRobustness(t *testing.T) {
 	// **全データの k-NN はループの外で 1 回だけ作る。**
 	// 中身は局面によらず同じなのに、毎回 MergeSamples から組み直していた。
 	// 1 回にすると map の反復順にも依らなくなる（同じ答えが安定して出る）
-	var all []suteme.TrainingSample
+	var all []recognize.TrainingSample
 	for _, s := range byEntry {
 		all = append(all, s...)
 	}
-	knAll := suteme.NewKNN(MergeSamples(all))
+	knAll := recognize.NewKNN(MergeSamples(all))
 	if knAll == nil {
 		t.Skip("k-NN を構築できないのでスキップ")
 	}
@@ -117,22 +118,22 @@ func TestShiftRobustness(t *testing.T) {
 				if err != nil {
 					continue
 				}
-				var knOut *suteme.KNN
+				var knOut *recognize.KNN
 				if holdout {
-					var others []suteme.TrainingSample
+					var others []recognize.TrainingSample
 					for id, s := range byEntry {
 						if id != e.ID {
 							others = append(others, s...)
 						}
 					}
-					if knOut = suteme.NewKNN(MergeSamples(others)); knOut == nil {
+					if knOut = recognize.NewKNN(MergeSamples(others)); knOut == nil {
 						continue
 					}
 				}
 				b := e.BoardBounds
 				for si, d := range shifts {
-					br := suteme.BoardRegionFromRect(b.X1+d, b.Y1+d, b.X2+d, b.Y2+d)
-					bc := suteme.BoardColor(img, br)
+					br := region.BoardRegionFromRect(b.X1+d, b.Y1+d, b.X2+d, b.Y2+d)
+					bc := region.BoardColor(img, br)
 					for rr := 0; rr < 9; rr++ {
 						for c := 0; c < 9; c++ {
 							cell := br.ExtractCell(img, rr, c)

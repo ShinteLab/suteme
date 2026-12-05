@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/recognize"
 )
 
 // 完全連結は「束のどの 2 つを取ってもしきい値以上」のものだけを束ねる。
@@ -43,7 +43,7 @@ func TestLookHelpScoresOnlySharedTypes(t *testing.T) {
 	var want, got [9][9]string
 	for r := range want {
 		for c := range want[r] {
-			want[r][c], got[r][c] = suteme.EmptyLabel, suteme.EmptyLabel
+			want[r][c], got[r][c] = recognize.EmptyLabel, recognize.EmptyLabel
 		}
 	}
 	want[0][0], got[0][0] = "-P", "-P" // 相手にある（先手の歩）→ 正解

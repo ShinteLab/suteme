@@ -4,12 +4,13 @@ import (
 	"os"
 	"testing"
 
-	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/detect"
+	"github.com/ShinteLab/suteme/internal/recognize"
 )
 
 // TestRebuildTrainingData は保存済み局面（data/）から学習データを作り直す。
 //
-// **入力ベクトルの作り方（`suteme.CellToInput`）を変えたときに使う。**
+// **入力ベクトルの作り方（`recognize.CellToInput`）を変えたときに使う。**
 // 版を上げると古いファイルのベクトルは使えなくなるが、学習データは
 // 履歴の画像と正解 SFEN から全部作り直せる。UI の履歴タブで全件を選んで
 // 学習するのと同じことを、コマンドラインからやるためのもの。
@@ -29,7 +30,7 @@ func TestRebuildTrainingData(t *testing.T) {
 		t.Fatal("履歴が空です")
 	}
 
-	var all []suteme.TrainingSample
+	var all []recognize.TrainingSample
 	used := 0
 	for _, e := range h.Entries {
 		// 未確認（API で届いたまま人が開いていない局面）は学習に入れない。
@@ -51,8 +52,8 @@ func TestRebuildTrainingData(t *testing.T) {
 		t.Fatal("サンプルが作れませんでした")
 	}
 
-	data := suteme.TrainingData{Samples: all}
-	if err := suteme.SaveTrainingData(dataFile, &data); err != nil {
+	data := recognize.TrainingData{Samples: all}
+	if err := recognize.SaveTrainingData(dataFile, &data); err != nil {
 		t.Fatalf("保存に失敗: %v", err)
 	}
 	t.Logf("%s に %d サンプルを書き出しました（%d 局面）",
@@ -63,7 +64,7 @@ func TestRebuildTrainingData(t *testing.T) {
 // 盤の縁の帯の教師データ（1マス滑りの判定器）を作り直す。
 //
 // **通常は履歴タブの「学習」で一緒に作られる**ので、これを使うのは
-// `suteme.StripInput` を変えたときと、学習を回さずにファイルだけ欲しいとき。
+// `detect.StripInput` を変えたときと、学習を回さずにファイルだけ欲しいとき。
 //
 //	go test -run TestRebuildStripData -timeout 10m -v ./training
 //
@@ -82,9 +83,9 @@ func TestRebuildStripData(t *testing.T) {
 	if n == 0 {
 		t.Fatal("帯が 1 本も作れませんでした")
 	}
-	st, err := os.Stat(suteme.DefaultStripFile)
+	st, err := os.Stat(detect.DefaultStripFile)
 	if err != nil {
-		t.Fatalf("%s が見つかりません: %v", suteme.DefaultStripFile, err)
+		t.Fatalf("%s が見つかりません: %v", detect.DefaultStripFile, err)
 	}
-	t.Logf("%s に %d 本（%.1f KB）", suteme.DefaultStripFile, n, float64(st.Size())/1024)
+	t.Logf("%s に %d 本（%.1f KB）", detect.DefaultStripFile, n, float64(st.Size())/1024)
 }

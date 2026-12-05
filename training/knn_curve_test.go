@@ -9,7 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/recognize"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // TestLearningCurve は「学習局面を何件集めれば精度がいくらになるか」を測る。
@@ -28,7 +29,7 @@ func TestLearningCurve(t *testing.T) {
 		t.Skip("no data")
 	}
 	h := loadHistory()
-	byEntry := map[string][]suteme.TrainingSample{}
+	byEntry := map[string][]recognize.TrainingSample{}
 	ids := []string{}
 	for _, e := range h.Entries {
 		s, err := samplesFromHistory(e)
@@ -43,7 +44,7 @@ func TestLearningCurve(t *testing.T) {
 	type board struct {
 		id   string
 		img  image.Image
-		br   *suteme.BoardRegion
+		br   *region.BoardRegion
 		bc   uint8
 		want *[9][9]string
 	}
@@ -66,8 +67,8 @@ func TestLearningCurve(t *testing.T) {
 			continue
 		}
 		b := e.BoardBounds
-		br := suteme.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2)
-		boards = append(boards, board{e.ID, img, br, suteme.BoardColor(img, br), w})
+		br := region.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2)
+		boards = append(boards, board{e.ID, img, br, region.BoardColor(img, br), w})
 	}
 
 	rnd := rand.New(rand.NewSource(1))
@@ -87,11 +88,11 @@ func TestLearningCurve(t *testing.T) {
 			}
 			for rep := 0; rep < reps; rep++ {
 				rnd.Shuffle(len(others), func(i, j int) { others[i], others[j] = others[j], others[i] })
-				var train []suteme.TrainingSample
+				var train []recognize.TrainingSample
 				for _, id := range others[:n] {
 					train = append(train, byEntry[id]...)
 				}
-				kn := suteme.NewKNN(MergeSamples(train))
+				kn := recognize.NewKNN(MergeSamples(train))
 				if kn == nil {
 					continue
 				}
@@ -106,7 +107,7 @@ func TestLearningCurve(t *testing.T) {
 						if got == bd.want[r][c] {
 							cellOK++
 						}
-						if bd.want[r][c] != suteme.EmptyLabel {
+						if bd.want[r][c] != recognize.EmptyLabel {
 							pieceAll++
 							if got == bd.want[r][c] {
 								pieceOK++

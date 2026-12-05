@@ -2,6 +2,7 @@ package suteme
 
 import (
 	"errors"
+	"github.com/ShinteLab/suteme/internal/recognize"
 	"image"
 	"image/color"
 	"os"
@@ -24,7 +25,7 @@ func TestMain(m *testing.M) {
 
 func TestLoadSFENWithEmptyBoard(t *testing.T) {
 	img := testutil.MakeBoardImage(nil)
-	p := &testutil.StubPredictor{Class: LabelToClass("K")}
+	p := &testutil.StubPredictor{Class: recognize.LabelToClass("K")}
 
 	got, err := LoadSFENWith(img, p)
 	if err != nil {
@@ -44,7 +45,7 @@ func TestLoadSFENWithPieces(t *testing.T) {
 		{Row: 2, Col: 3, Gote: true},
 		{Row: 6, Col: 5},
 	})
-	p := &testutil.StubPredictor{Class: LabelToClass("K")}
+	p := &testutil.StubPredictor{Class: recognize.LabelToClass("K")}
 
 	got, err := LoadSFENWith(img, p)
 	if err != nil {
@@ -64,7 +65,7 @@ func TestLoadSFENWithPromoted(t *testing.T) {
 		{Row: 4, Col: 4, Gote: true},
 		{Row: 5, Col: 4},
 	})
-	p := &testutil.StubPredictor{Class: LabelToClass("+P")}
+	p := &testutil.StubPredictor{Class: recognize.LabelToClass("+P")}
 
 	got, err := LoadSFENWith(img, p)
 	if err != nil {
@@ -101,7 +102,7 @@ func TestLoadSFENWithInvalidArgs(t *testing.T) {
 
 // SetPredictor で差し替えた推論器が LoadSFEN から使われること
 func TestLoadSFENUsesSetPredictor(t *testing.T) {
-	p := &testutil.StubPredictor{Class: LabelToClass("K")}
+	p := &testutil.StubPredictor{Class: recognize.LabelToClass("K")}
 	SetPredictor(p)
 	defer SetPredictor(nil)
 

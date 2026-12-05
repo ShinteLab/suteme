@@ -30,7 +30,6 @@ var fileLayers = map[string]string{
 	"result.go":  layerAPI,
 	"debug.go":   layerAPI,
 	"komadai.go": layerAPI,
-	"analyze.go": layerAPI,
 	"version.go": layerAPI,
 	"embed.go":   layerAPI,
 }

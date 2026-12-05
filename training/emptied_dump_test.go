@@ -12,6 +12,10 @@ import (
 	"testing"
 
 	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/classify"
+	"github.com/ShinteLab/suteme/internal/imaging"
+	"github.com/ShinteLab/suteme/internal/recognize"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // TestEmptiedDump は「分類器が空と言ったマス」の材料をホールドアウトで書き出す（調査用）。
@@ -73,7 +77,7 @@ func TestEmptiedDump(t *testing.T) {
 	}
 
 	// 学習データは key ごとに畳んでおき、外す key 以外を連結する
-	byKey := map[string][]suteme.TrainingSample{}
+	byKey := map[string][]recognize.TrainingSample{}
 	for _, tg := range targets {
 		s, err := samplesFromHistory(tg.entry)
 		if err != nil {
@@ -97,19 +101,19 @@ func TestEmptiedDump(t *testing.T) {
 			defer wg.Done()
 			defer func() { <-sem }()
 			k := keyOf(tg.entry)
-			var train []suteme.TrainingSample
+			var train []recognize.TrainingSample
 			for other, s := range byKey {
 				if other != k {
 					train = append(train, s...)
 				}
 			}
-			kn := suteme.NewKNN(train)
+			kn := recognize.NewKNN(train)
 			if kn == nil {
 				return
 			}
-			var empties []suteme.TrainingSample
+			var empties []recognize.TrainingSample
 			for _, s := range train {
-				if s.Label == suteme.ClassEmpty {
+				if s.Label == recognize.ClassEmpty {
 					empties = append(empties, s)
 				}
 			}
@@ -129,7 +133,7 @@ func TestEmptiedDump(t *testing.T) {
 	t.Logf("%d 局面を書き出し: %s", len(targets), out)
 }
 
-func dumpEmptiedBoard(mode, key string, tg *evalTarget, kn *suteme.KNN, empties []suteme.TrainingSample, rawRect bool) string {
+func dumpEmptiedBoard(mode, key string, tg *evalTarget, kn *recognize.KNN, empties []recognize.TrainingSample, rawRect bool) string {
 	s := tg.snap
 	if rawRect {
 		b := tg.rect
@@ -140,31 +144,31 @@ func dumpEmptiedBoard(mode, key string, tg *evalTarget, kn *suteme.KNN, empties 
 		return ""
 	}
 	_ = err
-	br := suteme.BoardRegionFromRect(s.Min.X, s.Min.Y, s.Max.X, s.Max.Y)
-	norm := float64(2 * suteme.InputSize)
+	br := region.BoardRegionFromRect(s.Min.X, s.Min.Y, s.Max.X, s.Max.Y)
+	norm := float64(2 * recognize.InputSize)
 	var sb strings.Builder
 	for _, cd := range r.Debug.Cells {
 		want := tg.want[cd.Row][cd.Col]
-		got := suteme.EmptyLabel
+		got := recognize.EmptyLabel
 		if cd.Piece != "" {
 			got = sfenToGridLabel(cd.Piece)
 		}
 		// cat は**分類器の**判定（照合で駒に戻したマスも分類器は空と言っている）
 		cat := cd.Category
 		if cd.PieceBy != "" {
-			cat = suteme.CellEmpty
+			cat = classify.CellEmpty
 		}
 		fmt.Fprintf(&sb, "%s,%s,%s,%d,%d,%s,%s,%d,%.4f,%.4f", mode, csvSafe(key), tg.entry.ID, cd.Row, cd.Col,
 			want, got, int(cat), cd.Cover, r.Debug.EmptyCover)
 		cell := br.ExtractCell(tg.img, cd.Row, cd.Col)
-		if cat != suteme.CellEmpty || cell == nil {
+		if cat != classify.CellEmpty || cell == nil {
 			sb.WriteString(",,,,,,\n")
 			continue
 		}
-		rot := suteme.Rotate180(cell)
+		rot := imaging.Rotate180(cell)
 		up := kn.PieceDistance(cell) / norm
 		down := kn.PieceDistance(rot) / norm
-		full := [2][]float64{suteme.CellToInputFull(cell), suteme.CellToInputFull(rot)}
+		full := [2][]float64{recognize.CellToInputFull(cell), recognize.CellToInputFull(rot)}
 		best := math.Inf(1)
 		for _, e := range empties {
 			for _, in := range full {
@@ -178,9 +182,9 @@ func dumpEmptiedBoard(mode, key string, tg *evalTarget, kn *suteme.KNN, empties 
 			ncell, pre = rot, "-"
 		}
 		class, conf := kn.Predict(ncell)
-		label := suteme.EmptyLabel
-		if class != suteme.ClassEmpty {
-			label = pre + suteme.ClassToBaseLabel(class)
+		label := recognize.EmptyLabel
+		if class != recognize.ClassEmpty {
+			label = pre + recognize.ClassToBaseLabel(class)
 		}
 		fmt.Fprintf(&sb, ",%.4f,%.4f,%.4f,%d,%.4f,%s\n", up, down, best/norm, class, conf, label)
 	}
