@@ -8,20 +8,6 @@ type Piece struct {
 	turn bool
 }
 
-func parsePiece(tag string) Piece {
-	var p Piece
-	p.plus = false
-	p.turn = false
-
-	val := tag
-	if tag[0:1] == "+" {
-		p.plus = true
-		val = tag[1:]
-	}
-	p.typ = PieceType(val)
-	return p
-}
-
 func (p Piece) IsEmpty() bool {
 	if p.typ == PieceTypeNone {
 		return true
