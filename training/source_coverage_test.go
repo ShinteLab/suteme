@@ -9,7 +9,8 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/recognize"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // TestSourceCoverage は「次にどの盤の局面を集めるべきか」を出す（調査用）。
@@ -39,11 +40,11 @@ func TestSourceCoverage(t *testing.T) {
 	type board struct {
 		id     string
 		img    image.Image
-		br     *suteme.BoardRegion
+		br     *region.BoardRegion
 		want   *[9][9]string
 		source string
 	}
-	byEntry := make(map[string][]suteme.TrainingSample, len(h.Entries))
+	byEntry := make(map[string][]recognize.TrainingSample, len(h.Entries))
 	boards := make([]board, 0, len(h.Entries))
 	for _, e := range h.Entries {
 		if e.BoardBounds == nil {
@@ -71,7 +72,7 @@ func TestSourceCoverage(t *testing.T) {
 		boards = append(boards, board{
 			id:   e.ID,
 			img:  img,
-			br:   suteme.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2),
+			br:   region.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2),
 			want: want,
 		})
 	}
@@ -95,19 +96,19 @@ func TestSourceCoverage(t *testing.T) {
 
 	// score は指定した局面を、除外条件つきの k-NN で読んだときの一致マス数
 	score := func(b board, bySource bool) (ok, total int) {
-		var train []suteme.TrainingSample
+		var train []recognize.TrainingSample
 		for id, s := range byEntry {
 			if id == b.id || (bySource && source[id] == b.source) {
 				continue
 			}
 			train = append(train, s...)
 		}
-		kn := suteme.NewKNN(train)
+		kn := recognize.NewKNN(train)
 		if kn == nil {
 			return 0, 0
 		}
-		bc := suteme.BoardColor(b.img, b.br)
-		bo := suteme.NewBoardOrient(b.img, b.br, bc)
+		bc := region.BoardColor(b.img, b.br)
+		bo := recognize.NewBoardOrient(b.img, b.br, bc)
 		for r := 0; r < 9; r++ {
 			for c := 0; c < 9; c++ {
 				cell := b.br.ExtractCell(b.img, r, c)

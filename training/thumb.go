@@ -93,7 +93,7 @@ func removeThumb(id string) { os.Remove(thumbPath(id)) }
 // shrink は長辺が max px になるよう面積平均で縮小する。
 // **最近傍にしないこと。** 1/20 まで落とすので、点をつまむ形だと駒だけが
 // 消えたり格子線がモアレになったりして、見た目の判定に使えない絵になる
-// （`resizeGray` を面積平均にしてあるのと同じ理由）。
+// （`ResizeGray` を面積平均にしてあるのと同じ理由）。
 func shrink(src image.Image, max int) image.Image {
 	b := src.Bounds()
 	sw, sh := b.Dx(), b.Dy()

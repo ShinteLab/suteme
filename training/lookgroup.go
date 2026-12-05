@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/recognize"
 )
 
 // 機械で束ねる「見た目」（初めて見る盤の物差し）。
@@ -109,7 +110,7 @@ func pieceTypes(g *[9][9]string) map[string]bool {
 	out := map[string]bool{}
 	for r := range g {
 		for _, v := range g[r] {
-			if v != suteme.EmptyLabel && v != "" {
+			if v != recognize.EmptyLabel && v != "" {
 				out[strings.TrimPrefix(v, "-")] = true
 			}
 		}
@@ -128,7 +129,7 @@ func lookHelp(want, got *[9][9]string, partnerTypes map[string]bool) float64 {
 	for r := 0; r < 9; r++ {
 		for c := 0; c < 9; c++ {
 			w := want[r][c]
-			if w == suteme.EmptyLabel || !partnerTypes[strings.TrimPrefix(w, "-")] {
+			if w == recognize.EmptyLabel || !partnerTypes[strings.TrimPrefix(w, "-")] {
 				continue
 			}
 			n++
@@ -226,7 +227,7 @@ func machineLookGroups(entries []HistoryEntry) (*LookGrouping, error) {
 		}
 		// 相手ごとの k-NN と、相手の盤にある駒種
 		type partner struct {
-			kn    *suteme.KNN
+			kn    *recognize.KNN
 			types map[string]bool
 		}
 		pids := make([]string, 0, len(needKNN))
@@ -245,7 +246,7 @@ func machineLookGroups(entries []HistoryEntry) (*LookGrouping, error) {
 			if err != nil {
 				return
 			}
-			if kn := suteme.NewKNN(MergeSamples(s)); kn != nil {
+			if kn := recognize.NewKNN(MergeSamples(s)); kn != nil {
 				parts[i] = &partner{kn: kn, types: pieceTypes(want)}
 			}
 		})
@@ -287,7 +288,7 @@ func machineLookGroups(entries []HistoryEntry) (*LookGrouping, error) {
 				if p == nil {
 					continue
 				}
-				g, _, err := recognizeGrid(tg.img, suteme.Predictor(p.kn), suteme.WithRect(s.Min.X, s.Min.Y, s.Max.X, s.Max.Y))
+				g, _, err := recognizeGrid(tg.img, recognize.Predictor(p.kn), suteme.WithRect(s.Min.X, s.Min.Y, s.Max.X, s.Max.Y))
 				if err != nil {
 					g = nil
 				}

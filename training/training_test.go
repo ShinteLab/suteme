@@ -3,18 +3,18 @@ package training
 import (
 	"testing"
 
-	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/recognize"
 )
 
-func sample(label int, vals ...float64) suteme.TrainingSample {
-	in := make([]float64, suteme.InputSize)
+func sample(label int, vals ...float64) recognize.TrainingSample {
+	in := make([]float64, recognize.InputSize)
 	copy(in, vals)
-	return suteme.TrainingSample{Input: in, Label: label}
+	return recognize.TrainingSample{Input: in, Label: label}
 }
 
 // 同じ入力が何度渡されても1件に畳まれること（学習を複数回押しても増えない）
 func TestMergeSamplesRemovesDuplicates(t *testing.T) {
-	a := []suteme.TrainingSample{sample(0, 1), sample(1, 2), sample(2, 3)}
+	a := []recognize.TrainingSample{sample(0, 1), sample(1, 2), sample(2, 3)}
 
 	got := MergeSamples(a, a)
 	if len(got) != 3 {
@@ -28,8 +28,8 @@ func TestMergeSamplesRemovesDuplicates(t *testing.T) {
 
 // 同じ入力に別のラベルが付いた場合は後勝ち（ラベルの付け直しが反映される）
 func TestMergeSamplesLastLabelWins(t *testing.T) {
-	old := []suteme.TrainingSample{sample(0, 1, 2, 3)}
-	fixed := []suteme.TrainingSample{sample(7, 1, 2, 3)}
+	old := []recognize.TrainingSample{sample(0, 1, 2, 3)}
+	fixed := []recognize.TrainingSample{sample(7, 1, 2, 3)}
 
 	got := MergeSamples(old, fixed)
 	if len(got) != 1 {
@@ -42,8 +42,8 @@ func TestMergeSamplesLastLabelWins(t *testing.T) {
 
 // 異なる入力は畳まれず、最初に現れた順序が保たれること
 func TestMergeSamplesKeepsDistinctAndOrder(t *testing.T) {
-	a := []suteme.TrainingSample{sample(0, 1), sample(1, 2)}
-	b := []suteme.TrainingSample{sample(2, 3), sample(0, 1)}
+	a := []recognize.TrainingSample{sample(0, 1), sample(1, 2)}
+	b := []recognize.TrainingSample{sample(2, 3), sample(0, 1)}
 
 	got := MergeSamples(a, b)
 	if len(got) != 3 {

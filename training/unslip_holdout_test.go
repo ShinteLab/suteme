@@ -10,7 +10,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/detect"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // 盤の縁の帯による滑りの補正を leave-one-out で測る。
@@ -39,7 +40,7 @@ func TestUnslipHoldout(t *testing.T) {
 		id     string
 		img    image.Image
 		man    image.Rectangle
-		strips []suteme.StripSample
+		strips []detect.StripSample
 	}
 	var ents []ent
 	for _, e := range h.Entries {
@@ -68,10 +69,10 @@ func TestUnslipHoldout(t *testing.T) {
 	}
 
 	// **元に戻す（自動探索）。** 他のテストが既定の判定器を見る
-	t.Cleanup(suteme.ResetStripJudge)
+	t.Cleanup(detect.ResetStripJudge)
 
 	// ずれ（マス単位）。局面ごとに手動座標と比べる
-	offOf := func(e ent, br *suteme.BoardRegion) float64 {
+	offOf := func(e ent, br *region.BoardRegion) float64 {
 		if br == nil {
 			return math.Inf(1)
 		}
@@ -90,7 +91,7 @@ func TestUnslipHoldout(t *testing.T) {
 	// 要り、`SetStripJudge` はプロセス全体の状態なので逐次のまま
 	// （並列にするには DetectBoard が判定器を引数で受ける必要がある）。
 	// 実測ではこの前半が全体のほぼ半分
-	suteme.SetStripJudge(nil)
+	detect.SetStripJudge(nil)
 	befores := make([]float64, len(ents))
 	var next int
 	var mu sync.Mutex
@@ -107,7 +108,7 @@ func TestUnslipHoldout(t *testing.T) {
 				if i >= len(ents) {
 					return
 				}
-				befores[i] = offOf(ents[i], suteme.DetectBoard(ents[i].img))
+				befores[i] = offOf(ents[i], detect.DetectBoard(ents[i].img))
 			}
 		}()
 	}
@@ -115,15 +116,15 @@ func TestUnslipHoldout(t *testing.T) {
 
 	okWith, okWithout, fixed, broke := 0, 0, 0, 0
 	for i, e := range ents {
-		var train []suteme.StripSample
+		var train []detect.StripSample
 		for j, o := range ents {
 			if i != j {
 				train = append(train, o.strips...)
 			}
 		}
 		before := befores[i]
-		suteme.SetStripJudge(suteme.NewStripJudge(train))
-		after := offOf(e, suteme.DetectBoard(e.img))
+		detect.SetStripJudge(detect.NewStripJudge(train))
+		after := offOf(e, detect.DetectBoard(e.img))
 
 		if before <= 0.5 {
 			okWithout++

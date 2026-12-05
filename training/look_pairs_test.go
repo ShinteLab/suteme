@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/recognize"
 )
 
 // TestLookPairs は**局面どうしの助け合い**を全ペアで測って CSV に書き出す（調査用）。
@@ -43,7 +44,7 @@ func TestLookPairs(t *testing.T) {
 	type board struct {
 		e  HistoryEntry
 		tg *evalTarget
-		kn *suteme.KNN
+		kn *recognize.KNN
 	}
 	var cand []HistoryEntry
 	for _, e := range h.Entries {
@@ -67,7 +68,7 @@ func TestLookPairs(t *testing.T) {
 		if err != nil {
 			return
 		}
-		kn := suteme.NewKNN(MergeSamples(s))
+		kn := recognize.NewKNN(MergeSamples(s))
 		if kn == nil {
 			return
 		}
@@ -112,7 +113,7 @@ func TestLookPairs(t *testing.T) {
 			}
 			m := EvalMetrics{Boards: 1, Cells: 81}
 			got := ""
-			if g, _, err := recognizeGrid(tg.img, suteme.Predictor(bs[j].kn), suteme.WithRect(s.Min.X, s.Min.Y, s.Max.X, s.Max.Y)); err == nil {
+			if g, _, err := recognizeGrid(tg.img, recognize.Predictor(bs[j].kn), suteme.WithRect(s.Min.X, s.Min.Y, s.Max.X, s.Max.Y)); err == nil {
 				m = gradeBoard(tg.want, g)
 				got = gridString(g)
 			}
@@ -279,7 +280,7 @@ func unseenHoldout(t *testing.T, h *HistoryData, group map[string]string) {
 		}
 		s := tg.snap
 		m := EvalMetrics{}
-		if g, _, err := recognizeGrid(tg.img, suteme.Predictor(kns[keyOf(e)]), suteme.WithRect(s.Min.X, s.Min.Y, s.Max.X, s.Max.Y)); err == nil {
+		if g, _, err := recognizeGrid(tg.img, recognize.Predictor(kns[keyOf(e)]), suteme.WithRect(s.Min.X, s.Min.Y, s.Max.X, s.Max.Y)); err == nil {
 			m = gradeBoard(tg.want, g)
 		}
 		res[i] = &m
@@ -312,7 +313,7 @@ func gridString(g *[9][9]string) string {
 			if c > 0 {
 				sb.WriteByte(' ')
 			}
-			if v := g[r][c]; v == suteme.EmptyLabel || v == "" {
+			if v := g[r][c]; v == recognize.EmptyLabel || v == "" {
 				sb.WriteByte('.')
 			} else {
 				sb.WriteString(v)

@@ -5,7 +5,7 @@ k-NN・NN・シフト不変性・向きの回転照合・空の判定・認識�
 **AGENTS.md から移した記録。** 「〜」の節という参照は、AGENTS.md の「節の索引」で
 どのファイルにあるかを引くこと。
 
-## シフト不変性（`resizeGray` + `shiftAugment`）
+## シフト不変性（`ResizeGray` + `shiftAugment`）
 
 **認識器は「盤面座標がぴったり合っている」前提で作ってはいけない。**
 `DetectBoard` は手動指定座標に対して数px ずれるので、推論時のクロップは
@@ -14,7 +14,7 @@ k-NN・NN・シフト不変性・向きの回転照合・空の判定・認識�
 
 対策は 2 つ。どちらも実測で効いている。
 
-- **リサイズは面積平均（`resizeGray`）。最近傍法にしてはいけない。**
+- **リサイズは面積平均（`ResizeGray`）。最近傍法にしてはいけない。**
   1マスは 40〜115px あり 24x24 に落とすので、最近傍だと 3〜5px おきの点を
   つまむ形になり、1px ずれるとつまむ点が総入れ替えになって 576次元ベクトルが
   別物になる。面積平均なら各画素の重みがわずかに動くだけ。
@@ -78,7 +78,7 @@ v4 のバイナリ化でファイルサイズは理由から外れた。**16605 
 
 計測は `TestShiftRobustness`（`training/shift_test.go`）。
 
-**`CellToInput` / `resizeGray` を変えたら `DefaultDataFile` / `DefaultModelFile` の
+**`CellToInput` / `ResizeGray` を変えたら `DefaultDataFile` / `DefaultModelFile` の
 版を上げること。** `MergeSamples` は入力の内容でマージするので、表現の違う
 サンプルを同じファイルに混ぜると古いものが消えずに残り続ける。
 面積平均への変更で v2 → v3、float32 への丸め（後述のバイナリ形式）で v3 → v4、
@@ -113,7 +113,7 @@ v5 / v6 / v7 / v8 は該当しない。**v7 は帯データ（`strip_data_v1.bin
 $env:SUTEME_REBUILD=1; go test -run TestRebuildStripData -timeout 10m -v ./training
 ```
 
-## 駒種認識 NN（`recognize.go` + `training/`）
+## 駒種認識 NN（`model.go` + `training/`）
 
 gobrain の FeedForward NN を使用:
 
@@ -387,7 +387,7 @@ NewBoardOrient で盤ごとの空判定の境目を決める（同上、1回。B
   ↓
 各マス画像
   ↓ BoardOrient.Classify(cell, 地色, Predictor)
-  │   classifyCellDetail で 空/駒 を決め（画像処理）、
+  │   ClassifyCellDetailMax で 空/駒 を決め（画像処理）、
   │   駒の向きは Predictor との回転照合で決める
   │   （照合できない推論器なら分類器の幅プロファイルに落ちる）
   │   └ 分類器が空でも、被覆率が境目の 7 割以上か測れないマスは k-NN と照合し、
@@ -460,7 +460,7 @@ k-NN は全件走査なので、サンプルが増えるとここも比例して
 
 回転照合は**学習データに依存する**ので `classify.go` には置かない
 （`classify.go` は画像処理のみ・学習不要という分担を保つ）。置き場所は
-`recognize.go`＝推論器を持っている層。
+`boardorient.go`＝推論器を受け取って空/先手/後手を決める層。
 
 ### 照合できない推論器のための穴埋め（`orient_data_v3.bin`）
 

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/recognize"
 )
 
 // gradeBoard の内訳。誤りの種類ごとに 1 件ずつ作って数え方を確かめる。
@@ -22,8 +23,8 @@ func TestGradeBoardCounts(t *testing.T) {
 	var want, got [9][9]string
 	for r := range want {
 		for c := range want[r] {
-			want[r][c] = suteme.EmptyLabel
-			got[r][c] = suteme.EmptyLabel
+			want[r][c] = recognize.EmptyLabel
+			got[r][c] = recognize.EmptyLabel
 		}
 	}
 	// 正解: 歩(先手) / 香(後手) / 銀(先手) / 金(先手) / 空
@@ -174,7 +175,7 @@ func TestEvaluateSavedBoards(t *testing.T) {
 	if data == nil {
 		t.Skip("学習データが無いのでスキップ")
 	}
-	kn := suteme.NewKNN(data.Samples)
+	kn := recognize.NewKNN(data.Samples)
 	if kn == nil {
 		t.Skip("k-NN を構築できないのでスキップ")
 	}
@@ -243,8 +244,8 @@ func TestRunEvaluationSkipsIncomplete(t *testing.T) {
 	}
 
 	modelLock.Lock()
-	knn = suteme.NewKNN([]suteme.TrainingSample{
-		{Input: make([]float64, suteme.InputSize), Label: suteme.ClassEmpty},
+	knn = recognize.NewKNN([]recognize.TrainingSample{
+		{Input: make([]float64, recognize.InputSize), Label: recognize.ClassEmpty},
 	})
 	modelLock.Unlock()
 
@@ -297,8 +298,8 @@ func TestEvalGroupsDetectBySource(t *testing.T) {
 
 	modelLock.Lock()
 	saved := knn
-	knn = suteme.NewKNN([]suteme.TrainingSample{
-		{Input: make([]float64, suteme.InputSize), Label: suteme.ClassEmpty},
+	knn = recognize.NewKNN([]recognize.TrainingSample{
+		{Input: make([]float64, recognize.InputSize), Label: recognize.ClassEmpty},
 	})
 	modelLock.Unlock()
 	t.Cleanup(func() {

@@ -8,7 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/classify"
+	"github.com/ShinteLab/suteme/internal/imaging"
+	"github.com/ShinteLab/suteme/internal/recognize"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // 保存済み局面（data/）を使った leave-one-out 評価。
@@ -30,7 +33,7 @@ func chdirToData(t *testing.T) bool {
 	// テストの作業ディレクトリはパッケージのディレクトリ（training/）。
 	// 通常は 1 つ上、worktree 内なら実体のリポジトリまで遡る
 	// データをリポジトリの外に置いているなら `SUTEME_DATA_DIR` で渡す
-	// （ルートのパッケージの `findDataDir` と同じ）
+	// （`internal/testutil` の `FindDataDir` と同じ）
 	for _, d := range []string{os.Getenv("SUTEME_DATA_DIR"), "..", "../../../.."} {
 		if d == "" {
 			continue
@@ -56,32 +59,32 @@ func chdirToData(t *testing.T) bool {
 func wantGrid(s string) (*[9][9]string, error) { return boardGrid(s) }
 
 // predictCell は RecognizeBoard と同じ判断でマスのラベルを返す
-func predictCell(cell image.Image, bc uint8, p suteme.Predictor) string {
+func predictCell(cell image.Image, bc uint8, p recognize.Predictor) string {
 	return predictCellBO(-1, -1, cell, bc, nil, p)
 }
 
 // predictCellBO は盤ごとの向き判定（BoardOrient）を使う版。bo が nil なら定数版。
 // row, col はマスの位置（`BoardOrient.ClassifyAt` が窓をずらして切り出し直すのに使う）
-func predictCellBO(row, col int, cell image.Image, bc uint8, bo *suteme.BoardOrient, p suteme.Predictor) string {
-	var cat suteme.CellCategory
+func predictCellBO(row, col int, cell image.Image, bc uint8, bo *recognize.BoardOrient, p recognize.Predictor) string {
+	var cat classify.CellCategory
 	if bo != nil {
 		cat, _ = bo.ClassifyAt(row, col, cell, bc, p)
 	} else {
-		cat, _ = suteme.ClassifyCellFor(cell, bc, p)
+		cat, _ = recognize.ClassifyCellFor(cell, bc, p)
 	}
-	if cat == suteme.CellEmpty {
-		return suteme.EmptyLabel
+	if cat == classify.CellEmpty {
+		return recognize.EmptyLabel
 	}
 	ncell := cell
-	if cat == suteme.CellPieceDown {
-		ncell = suteme.Rotate180(cell)
+	if cat == classify.CellPieceDown {
+		ncell = imaging.Rotate180(cell)
 	}
 	class, _ := p.Predict(ncell)
-	if class == suteme.ClassEmpty {
-		return suteme.EmptyLabel
+	if class == recognize.ClassEmpty {
+		return recognize.EmptyLabel
 	}
-	label := suteme.ClassToBaseLabel(class)
-	if cat == suteme.CellPieceDown {
+	label := recognize.ClassToBaseLabel(class)
+	if cat == classify.CellPieceDown {
 		label = "-" + label
 	}
 	return label
@@ -98,7 +101,7 @@ func TestKNNHoldout(t *testing.T) {
 	}
 
 	// 局面ごとにサンプルを作っておく
-	byEntry := make(map[string][]suteme.TrainingSample, len(h.Entries))
+	byEntry := make(map[string][]recognize.TrainingSample, len(h.Entries))
 	for _, e := range h.Entries {
 		s, err := samplesFromHistory(e)
 		if err != nil {
@@ -118,13 +121,13 @@ func TestKNNHoldout(t *testing.T) {
 			continue
 		}
 		// 自分以外の全局面で k-NN を作る
-		var train []suteme.TrainingSample
+		var train []recognize.TrainingSample
 		for id, s := range byEntry {
 			if id != e.ID {
 				train = append(train, s...)
 			}
 		}
-		kn := suteme.NewKNN(MergeSamples(train))
+		kn := recognize.NewKNN(MergeSamples(train))
 		if kn == nil {
 			continue
 		}
@@ -143,9 +146,9 @@ func TestKNNHoldout(t *testing.T) {
 			continue
 		}
 		b := e.BoardBounds
-		br := suteme.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2)
-		bc := suteme.BoardColor(img, br)
-		bo := suteme.NewBoardOrient(img, br, bc)
+		br := region.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2)
+		bc := region.BoardColor(img, br)
+		bo := recognize.NewBoardOrient(img, br, bc)
 		want, err := wantGrid(e.SFEN)
 		if err != nil {
 			t.Logf("%s: SFEN 解析に失敗 (%v)", e.ID, err)
@@ -165,16 +168,16 @@ func TestKNNHoldout(t *testing.T) {
 					ok++
 					okCells++
 				}
-				if want[r][c] == suteme.EmptyLabel {
+				if want[r][c] == recognize.EmptyLabel {
 					emptyTotal++
-					if got != suteme.EmptyLabel {
+					if got != recognize.EmptyLabel {
 						missEmpty++
 						emptyAsPiece++
 					}
 					// 推論器を使わず分類器（画像処理）だけで判定した場合。
 					// 空判定の境目は盤ごとに決まる（BoardEmptyCover）ので、
 					// マス単位の ClassifyCellWith ではなく bo に nil を渡す
-					if cat, _ := bo.Classify(cell, bc, nil); cat != suteme.CellEmpty {
+					if cat, _ := bo.Classify(cell, bc, nil); cat != classify.CellEmpty {
 						missEmptyClassifier++
 						emptyAsPieceByClassifier++
 					}
@@ -184,19 +187,19 @@ func TestKNNHoldout(t *testing.T) {
 				if got == want[r][c] {
 					pieceOK++
 				}
-				if got == suteme.EmptyLabel {
+				if got == recognize.EmptyLabel {
 					pieceAsEmpty++
 				}
-				if cat, _ := bo.Classify(cell, bc, nil); cat == suteme.CellEmpty {
+				if cat, _ := bo.Classify(cell, bc, nil); cat == classify.CellEmpty {
 					pieceAsEmptyByClassifier++
 				}
 				// 向きの反転。回転照合が効いているかを見る（分類器のみとの差）
 				wantDown := strings.HasPrefix(want[r][c], "-")
-				if got != suteme.EmptyLabel && strings.HasPrefix(got, "-") != wantDown {
+				if got != recognize.EmptyLabel && strings.HasPrefix(got, "-") != wantDown {
 					orientFlips++
 				}
-				if cat, _ := bo.Classify(cell, bc, nil); cat != suteme.CellEmpty &&
-					(cat == suteme.CellPieceDown) != wantDown {
+				if cat, _ := bo.Classify(cell, bc, nil); cat != classify.CellEmpty &&
+					(cat == classify.CellPieceDown) != wantDown {
 					orientFlipsByClassifier++
 				}
 			}
@@ -238,7 +241,7 @@ func TestKNNCellHoldout(t *testing.T) {
 		t.Skip("局面が無いのでスキップ")
 	}
 
-	var all []suteme.TrainingSample
+	var all []recognize.TrainingSample
 	for _, e := range h.Entries {
 		s, err := samplesFromHistory(e)
 		if err != nil {
@@ -268,9 +271,9 @@ func TestKNNCellHoldout(t *testing.T) {
 			continue
 		}
 		b := e.BoardBounds
-		br := suteme.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2)
-		bc := suteme.BoardColor(img, br)
-		bo := suteme.NewBoardOrient(img, br, bc)
+		br := region.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2)
+		bc := region.BoardColor(img, br)
+		bo := recognize.NewBoardOrient(img, br, bc)
 		want, err := wantGrid(e.SFEN)
 		if err != nil {
 			continue
@@ -284,11 +287,11 @@ func TestKNNCellHoldout(t *testing.T) {
 					continue
 				}
 				// このマス自身のサンプルを訓練データから除く
-				self := suteme.CellToInput(cell)
-				selfRot := suteme.CellToInput(suteme.Rotate180(cell))
+				self := recognize.CellToInput(cell)
+				selfRot := recognize.CellToInput(imaging.Rotate180(cell))
 				// 空サンプルはマス全体で作ってあるので、そちらも除く
-				selfFull := suteme.CellToInputFull(cell)
-				train := make([]suteme.TrainingSample, 0, len(all))
+				selfFull := recognize.CellToInputFull(cell)
+				train := make([]recognize.TrainingSample, 0, len(all))
 				for _, s := range all {
 					if equalInput(s.Input, self) || equalInput(s.Input, selfRot) ||
 						equalInput(s.Input, selfFull) {
@@ -296,19 +299,19 @@ func TestKNNCellHoldout(t *testing.T) {
 					}
 					train = append(train, s)
 				}
-				kn := suteme.NewKNN(train)
+				kn := recognize.NewKNN(train)
 				if kn == nil {
 					continue
 				}
 				got := predictCellBO(r, c, cell, bc, bo, kn)
 
-				if want[r][c] == suteme.EmptyLabel {
+				if want[r][c] == recognize.EmptyLabel {
 					emptyTotal++
-					if got != suteme.EmptyLabel {
+					if got != recognize.EmptyLabel {
 						missEmpty++
 						emptyAsPiece++
 					}
-					if cat, _ := bo.Classify(cell, bc, nil); cat != suteme.CellEmpty {
+					if cat, _ := bo.Classify(cell, bc, nil); cat != classify.CellEmpty {
 						missClassifier++
 						emptyAsPieceByClassifier++
 					}

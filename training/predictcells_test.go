@@ -8,7 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/classify"
+	"github.com/ShinteLab/suteme/internal/detect"
+	"github.com/ShinteLab/suteme/internal/imaging"
+	"github.com/ShinteLab/suteme/internal/recognize"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // predictCellsSequential は並列化する前の predictCells（81マスを 1 マスずつ、
@@ -21,8 +25,8 @@ func predictCellsSequential(s *session) (*[9][9]int, *[9][9]map[string]interface
 	m := currentPredictor()
 	var cats [9][9]int
 	var grid [9][9]map[string]interface{}
-	bc := suteme.BoardColor(s.Original, s.Result.Board)
-	bo := suteme.NewBoardOrient(s.Original, s.Result.Board, bc)
+	bc := region.BoardColor(s.Original, s.Result.Board)
+	bo := recognize.NewBoardOrient(s.Original, s.Result.Board, bc)
 	for row := 0; row < 9; row++ {
 		for col := 0; col < 9; col++ {
 			cell := s.Result.Board.ExtractCell(s.Original, row, col)
@@ -34,26 +38,26 @@ func predictCellsSequential(s *session) (*[9][9]int, *[9][9]map[string]interface
 			if m == nil {
 				continue
 			}
-			if cat == suteme.CellEmpty {
-				grid[row][col] = map[string]interface{}{"label": suteme.EmptyLabel, "confidence": 95}
+			if cat == classify.CellEmpty {
+				grid[row][col] = map[string]interface{}{"label": recognize.EmptyLabel, "confidence": 95}
 				continue
 			}
 			ncell := cell
-			if cat == suteme.CellPieceDown {
-				ncell = suteme.Rotate180(cell)
+			if cat == classify.CellPieceDown {
+				ncell = imaging.Rotate180(cell)
 			}
 			class, conf := m.Predict(ncell)
-			if class == suteme.ClassEmpty {
-				cats[row][col] = int(suteme.CellEmpty)
+			if class == recognize.ClassEmpty {
+				cats[row][col] = int(classify.CellEmpty)
 				grid[row][col] = map[string]interface{}{
-					"label":      suteme.EmptyLabel,
+					"label":      recognize.EmptyLabel,
 					"confidence": int(conf * 100),
 				}
 				continue
 			}
-			base := suteme.ClassToBaseLabel(class)
+			base := recognize.ClassToBaseLabel(class)
 			label := base
-			if cat == suteme.CellPieceDown {
+			if cat == classify.CellPieceDown {
 				if len(base) > 1 && base[0] == '+' {
 					label = "+" + strings.ToLower(base[1:])
 				} else {
@@ -91,7 +95,7 @@ func TestPredictCellsMatchesSequential(t *testing.T) {
 	if data == nil {
 		t.Skip("学習データが無いのでスキップ")
 	}
-	kn := suteme.NewKNN(data.Samples)
+	kn := recognize.NewKNN(data.Samples)
 	if kn == nil {
 		t.Skip("k-NN を構築できないのでスキップ")
 	}
@@ -132,16 +136,16 @@ func TestPredictCellsMatchesSequential(t *testing.T) {
 			t.Fatalf("%s: %v", e.ID[:8], err)
 		}
 		b := e.BoardBounds
-		regions := map[string]*suteme.BoardRegion{
-			"detect": suteme.Analyze(img).Board,
-			"saved": suteme.SnapToGrid(img,
-				suteme.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2)),
+		regions := map[string]*region.BoardRegion{
+			"detect": analyze(img).Board,
+			"saved": detect.SnapToGrid(img,
+				region.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2)),
 		}
 		for name, br := range regions {
 			if br == nil {
 				continue
 			}
-			s := &session{Original: img, Result: &suteme.AnalyzeResult{Board: br}}
+			s := &session{Original: img, Result: &analyzeResult{Board: br}}
 			wantCats, wantSug := predictCellsSequential(s)
 			gotCats, gotSug := predictCells(s)
 			if !reflect.DeepEqual(gotCats, wantCats) {

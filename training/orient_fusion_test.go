@@ -9,7 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/classify"
+	"github.com/ShinteLab/suteme/internal/imaging"
+	"github.com/ShinteLab/suteme/internal/recognize"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // TestOrientDump は向き判定の材料をホールドアウトで書き出す（調査用）。
@@ -48,13 +51,13 @@ func TestOrientDump(t *testing.T) {
 	type board struct {
 		id     string
 		img    image.Image
-		br     *suteme.BoardRegion
+		br     *region.BoardRegion
 		want   *[9][9]string
 		source string
 	}
 	// 局面ごとに一度だけ畳んでおく。局面をまたいだ重複は同じ画像を
 	// 二重登録したときしか出ないので、以降は連結だけにして時間を稼ぐ。
-	byEntry := make(map[string][]suteme.TrainingSample, len(h.Entries))
+	byEntry := make(map[string][]recognize.TrainingSample, len(h.Entries))
 	boards := make([]board, 0, len(h.Entries))
 	for _, e := range h.Entries {
 		if e.BoardBounds == nil {
@@ -84,7 +87,7 @@ func TestOrientDump(t *testing.T) {
 		boards = append(boards, board{
 			id:     e.ID,
 			img:    img,
-			br:     suteme.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2),
+			br:     region.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2),
 			want:   want,
 			source: fmt.Sprintf("%dx%d", img.Bounds().Dx(), img.Bounds().Dy()),
 		})
@@ -98,24 +101,24 @@ func TestOrientDump(t *testing.T) {
 	var sb strings.Builder
 	sb.WriteString("id,source,row,col,want_down,cat_down,margin,dist_up,dist_down\n")
 	for _, b := range boards {
-		var train []suteme.TrainingSample
+		var train []recognize.TrainingSample
 		for id, s := range byEntry {
 			if id == b.id || (bySource && source[id] == b.source) {
 				continue
 			}
 			train = append(train, s...)
 		}
-		kn := suteme.NewKNN(train)
+		kn := recognize.NewKNN(train)
 		if kn == nil {
 			continue
 		}
-		bc := suteme.BoardColor(b.img, b.br)
-		bo := suteme.NewBoardOrient(b.img, b.br, bc)
+		bc := region.BoardColor(b.img, b.br)
+		bo := recognize.NewBoardOrient(b.img, b.br, bc)
 
 		n := 0
 		for r := 0; r < 9; r++ {
 			for c := 0; c < 9; c++ {
-				if b.want[r][c] == suteme.EmptyLabel {
+				if b.want[r][c] == recognize.EmptyLabel {
 					continue
 				}
 				cell := b.br.ExtractCell(b.img, r, c)
@@ -123,15 +126,15 @@ func TestOrientDump(t *testing.T) {
 					continue
 				}
 				cat, margin := bo.Detail(cell, bc)
-				if cat == suteme.CellEmpty {
+				if cat == classify.CellEmpty {
 					continue // 駒→空。向きの話ではない
 				}
 				up := kn.PieceDistance(cell)
-				down := kn.PieceDistance(suteme.Rotate180(cell))
+				down := kn.PieceDistance(imaging.Rotate180(cell))
 				fmt.Fprintf(&sb, "%s,%s,%d,%d,%d,%d,%.6f,%.6f,%.6f\n",
 					b.id, b.source, r, c,
 					btoi(strings.HasPrefix(b.want[r][c], "-")),
-					btoi(cat == suteme.CellPieceDown),
+					btoi(cat == classify.CellPieceDown),
 					margin, up, down)
 				n++
 			}

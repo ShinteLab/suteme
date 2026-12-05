@@ -3,12 +3,12 @@ package training
 import (
 	"sort"
 
-	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/recognize"
 )
 
 // 向きの回転照合だけを担うデータを、学習データから間引いて作る。
 //
-// **目的は配布**（`suteme.DefaultOrientFile` のコメント）。駒種を NN で読む
+// **目的は配布**（`recognize.DefaultOrientFile` のコメント）。駒種を NN で読む
 // 構成では向きの照合器が無く、分類器に落ちて大きく損をする。照合に要るのは
 // 「駒サンプルへの最近傍距離」だけなので、全件は要らない。
 //
@@ -36,7 +36,7 @@ const OrientPerClass = 250
 
 // BuildOrientData は学習データから向き照合用のサンプルを間引いて返す。
 // **空マスは落とす**（`PieceDistance` が読み飛ばすので持っていても引かれない）。
-func BuildOrientData(samples []suteme.TrainingSample, perClass int) []suteme.TrainingSample {
+func BuildOrientData(samples []recognize.TrainingSample, perClass int) []recognize.TrainingSample {
 	return thinByClass(samples, perClass, false)
 }
 
@@ -51,7 +51,7 @@ func BuildOrientData(samples []suteme.TrainingSample, perClass int) []suteme.Tra
 // **クラスの偏りは直さない。** 上限をかけるだけで、少ないクラスを
 // 水増ししない（`BalanceData` とは別物）。歩 3560 に対し杏 10 のような
 // 開きはそのまま残る＝間引いても薄いクラスは薄いまま。
-func thinByClass(samples []suteme.TrainingSample, perClass int, keepEmpty bool) []suteme.TrainingSample {
+func thinByClass(samples []recognize.TrainingSample, perClass int, keepEmpty bool) []recognize.TrainingSample {
 	if perClass <= 0 {
 		return nil
 	}
@@ -60,7 +60,7 @@ func thinByClass(samples []suteme.TrainingSample, perClass int, keepEmpty bool) 
 		if s.Label < 0 {
 			continue
 		}
-		if s.Label == suteme.ClassEmpty && !keepEmpty {
+		if s.Label == recognize.ClassEmpty && !keepEmpty {
 			continue
 		}
 		byClass[s.Label] = append(byClass[s.Label], i)
@@ -72,7 +72,7 @@ func thinByClass(samples []suteme.TrainingSample, perClass int, keepEmpty bool) 
 	}
 	sort.Ints(classes)
 
-	var out []suteme.TrainingSample
+	var out []recognize.TrainingSample
 	for _, c := range classes {
 		idx := byClass[c]
 		if len(idx) <= perClass {
@@ -92,12 +92,12 @@ func thinByClass(samples []suteme.TrainingSample, perClass int, keepEmpty bool) 
 // rebuildOrientData は学習データから向き照合データを作り直して保存する。
 // 作れたサンプル数を返す。**毎回ゼロから作る**（学習データの部分集合なので、
 // 累積すると消したはずのサンプルが残る）。
-func rebuildOrientData(samples []suteme.TrainingSample) (int, error) {
+func rebuildOrientData(samples []recognize.TrainingSample) (int, error) {
 	out := BuildOrientData(samples, OrientPerClass)
 	if len(out) == 0 {
 		return 0, nil
 	}
-	if err := suteme.SaveTrainingData(orientFile, &suteme.TrainingData{Samples: out}); err != nil {
+	if err := recognize.SaveTrainingData(orientFile, &recognize.TrainingData{Samples: out}); err != nil {
 		return 0, err
 	}
 	logger().Info("Rebuilt orient data",

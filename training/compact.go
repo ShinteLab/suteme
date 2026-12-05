@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/recognize"
 )
 
 // 配布用の認識器を書き出す。
@@ -40,7 +40,7 @@ const CompactPerClass = 1000
 const distDir = "dist"
 
 // BuildCompactData は配布用に学習データを間引く（空マスも残す）。
-func BuildCompactData(samples []suteme.TrainingSample, perClass int) []suteme.TrainingSample {
+func BuildCompactData(samples []recognize.TrainingSample, perClass int) []recognize.TrainingSample {
 	return thinByClass(samples, perClass, true)
 }
 
@@ -119,19 +119,19 @@ func ExportCompactTo(o ExportOptions) ([]ExportedFile, error) {
 	if len(compact) == 0 {
 		return nil, fmt.Errorf("間引いた結果が空になりました")
 	}
-	for _, name := range []string{suteme.DefaultDataFile, stripFile, ExportInfoFile} {
+	for _, name := range []string{recognize.DefaultDataFile, stripFile, ExportInfoFile} {
 		os.Remove(filepath.Join(dir, name))
 		os.Remove(filepath.Join(dir, name+".gz"))
 	}
 
 	// **受け取る側がそのまま使える名前で書く**（`LoadPredictor` は
 	// ファイル名を決め打ちで探す）。`dist/` に置くのは手元の全件を守るため
-	name := suteme.DefaultDataFile
+	name := recognize.DefaultDataFile
 	if o.Gzip {
 		name += ".gz"
 	}
 	dst := filepath.Join(dir, name)
-	if err := saveTrainingDataAs(dst, &suteme.TrainingData{Samples: compact}, o.Gzip); err != nil {
+	if err := saveTrainingDataAs(dst, &recognize.TrainingData{Samples: compact}, o.Gzip); err != nil {
 		return nil, err
 	}
 	out := []ExportedFile{{
@@ -193,12 +193,12 @@ func sameDir(a, b string) (bool, error) {
 }
 
 // saveTrainingDataAs は学習データを書く。gz なら圧縮して書く（一時ファイル + rename）。
-func saveTrainingDataAs(dst string, data *suteme.TrainingData, gz bool) error {
+func saveTrainingDataAs(dst string, data *recognize.TrainingData, gz bool) error {
 	if !gz {
-		return suteme.SaveTrainingData(dst, data)
+		return recognize.SaveTrainingData(dst, data)
 	}
 	raw := dst + ".raw"
-	if err := suteme.SaveTrainingData(raw, data); err != nil {
+	if err := recognize.SaveTrainingData(raw, data); err != nil {
 		return err
 	}
 	defer os.Remove(raw)

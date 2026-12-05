@@ -6,20 +6,20 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/ShinteLab/suteme"
+	"github.com/ShinteLab/suteme/internal/recognize"
 )
 
 // seededSamples は seed ごとに中身の違うダミーの学習サンプルを作る
 // （MergeSamples は入力の内容で畳むので、呼び出しごとに別物にしないと数えられない）
-func seededSamples(n int, seed int64) []suteme.TrainingSample {
+func seededSamples(n int, seed int64) []recognize.TrainingSample {
 	rng := rand.New(rand.NewSource(seed))
-	samples := make([]suteme.TrainingSample, n)
+	samples := make([]recognize.TrainingSample, n)
 	for i := range samples {
-		in := make([]float64, suteme.InputSize)
+		in := make([]float64, recognize.InputSize)
 		for j := range in {
 			in[j] = float64(float32(rng.NormFloat64())) // 保存の丸め（float32）と揃える
 		}
-		samples[i] = suteme.TrainingSample{Input: in, Label: i % suteme.NumClasses}
+		samples[i] = recognize.TrainingSample{Input: in, Label: i % recognize.NumClasses}
 	}
 	return samples
 }
@@ -51,7 +51,7 @@ func TestTrainAndSaveConcurrentKeepsAllSamples(t *testing.T) {
 		}
 	}
 
-	data, err := suteme.LoadTrainingData(dataFile)
+	data, err := recognize.LoadTrainingData(dataFile)
 	if err != nil {
 		t.Fatal(err)
 	}

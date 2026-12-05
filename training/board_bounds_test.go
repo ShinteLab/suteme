@@ -8,8 +8,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-
-	"github.com/ShinteLab/suteme"
 )
 
 // 履歴の盤面座標は**画面が読むキー**（小文字）で出す。
@@ -63,7 +61,7 @@ func TestSaveSessionRecordsBoundsBy(t *testing.T) {
 			// 画像は 4x4 なので、盤面として成立する大きさの矩形を別に用意する
 			mu.Lock()
 			sessions[sess].Original = image.NewRGBA(image.Rect(0, 0, 200, 200))
-			sessions[sess].Result = &suteme.AnalyzeResult{}
+			sessions[sess].Result = &analyzeResult{}
 			mu.Unlock()
 
 			body, _ := json.Marshal(map[string]interface{}{
