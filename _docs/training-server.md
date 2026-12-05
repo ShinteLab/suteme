@@ -194,7 +194,7 @@ go run ./_cmd/suteme-training/ [-addr localhost:8888 | -port 8888] [-base /st] [
 
 #### マスの色分けと駒種候補は同じ判断から出す（`predictCells`）
 
-**`categories`（空=紺 / ↑手前=緑 / ↓奥=赤）を `suteme.ClassifyBoard` で
+**`categories`（空=紺 / ↑手前=緑 / ↓奥=赤）を `classify.ClassifyBoard` で
 別に作ってはいけない。** `/api/analyze` と `/api/setboard` は
 `categories` と `suggestions` を**同じレスポンスで返す**のに、
 以前は前者だけ `ClassifyBoard`＝画像処理だけの一次判定から作っていた。
