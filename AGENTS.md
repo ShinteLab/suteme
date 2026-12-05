@@ -1128,8 +1128,9 @@ gobrain の `FeedForward.Update` は内部の配列を書き換えるので `*Mo
   輝度を先に作ってある画像からは `*image.Gray` を返し、`resizeGray` / `medianBrightnessRect` /
   `ConvertGray` / `Rotate180` はグレースケールなら `Pix` を直接読む。**値は RGBA へ写してから輝度に
   直したものと同じ**（`rgbaGray`）なので、入力ベクトルも変わらない
-- ⚠️ `Classify` / `ClassifyAt` / `ClassifyCellFor` のあとに自分で `Predict` を呼ぶ側（学習サーバの
-  `predictCells`）は、駒種の走査がもう 1 回走る（答えは同じ）
+- ⚠️ `Classify` / `ClassifyAt` / `ClassifyCellFor` のあとに自分で `Predict` を呼ぶと、駒種の走査が
+  もう 1 回走る（答えは同じ）。81マスを読むなら `Recognize`（`WithRegion`）の `Debug.Cells` を使うこと
+  （学習サーバの `predictCells`。「マスの色分けと駒種候補は同じ判断から出す」の節）
 
 **v10 の時間**（同じ測り方）: 配布相当（10250 サンプル）で矩形を渡して 32〜33ms・盤を探して 73〜74ms、
 全件（100025 サンプル）で 122〜123ms・168ms。**全件は v9 より遅い**（サンプルが 86094 → 100025 に増えた。
@@ -2161,7 +2162,7 @@ go run ./_cmd/suteme-training/ [-addr localhost:8888 | -port 8888] [-base /st] [
 | `GET /api/images/:id/:type` | `original` / `edges` / `board` 画像取得 |
 | `GET /api/cells/:id/:row/:col` | マス画像取得 |
 | `POST /api/trainhistory` | **学習**（選択した保存済み局面: `{ ids: [履歴ID], nn: bool }`。`nn` は既定 false ＝ k-NN の再構築のみ）|
-| `POST /api/recognize` | 推論（空/向きは `ClassifyCellFor`、駒種は k-NN）→ 駒数検証付き。入力タブが自動で叩く。gobrain の NN もあれば比較用に `sfen_nn` と `nn_stale` を返す |
+| `POST /api/recognize` | 推論（`RecognizeBoard`）→ SFEN と駒数検証。入力タブが自動で叩く。gobrain の NN もあれば比較用に `sfen_nn` と `nn_stale` を返す。**マスごとの結果は返さない**（画面が読んでいなかった。候補は analyze / setboard の `suggestions`）|
 | `POST /api/setboard` | 手動盤面指定（`{ session, x1, y1, x2, y2 }`）→ 分類 + 推論候補 + 正規化した `bounds`。**色分けと候補は同じ判断から出す**（後述）|
 | `GET /api/history` | 保存済み局面一覧取得 |
 | `GET /api/history/:id/image` | 保存済み局面の画像取得（元画像。ETag つき）|
@@ -2274,6 +2275,31 @@ AGENTS.md が「向きは回転照合が主、分類器は控え」と書いて�
   この場合の挙動は従来どおり
 - **推論器が空クラスを返したら色も空に覆す。** 覆さないと
   「ラベルは空なのにマスが赤い」という画面になる
+
+**中身は `suteme.Recognize`（`WithRegion`）のマスごとの記録（`Debug.Cells`）から作る**（2026-12-06）。
+以前はここで 81マスを 1 マスずつ読み、`ClassifyAt` のあとに `Predict` を呼び直していた
+（駒サンプルを 2 回走査する）。学習データが約 10 万サンプルになって 1 回 1.8 秒かかり、
+**履歴からの再入力は `/api/analyze`・`/api/recognize`・`/api/setboard` の 3 回ともこの形のループを
+通るので、約 6 秒待たせていた**（`/api/recognize` は画面が読まない `cells` のために回していた。外した）。
+`Recognize` は 81マスを並列に読み、向きと駒種を 1 回の走査で求める。
+
+実測（直近 12 局面・学習データ全件 102050 サンプル・20 コア。中央値）:
+
+| | 前 | **後** |
+|---|---|---|
+| `/api/analyze` | 1.94 s | **0.21 s** |
+| `/api/recognize` | 1.97 s | **0.14 s** |
+| `/api/setboard` | 1.96 s | **0.17 s** |
+| 再入力 1 回ぶん（3 つの合計）| 約 5.9 s | **0.51 s** |
+
+参考: v9（86094 サンプル）の前の実装では 3 つの合計が約 4.5 s。
+
+- **答えは変わらない。** 保存済み 252 局面 × 2 通りの盤面（検出した窓・保存座標を寄せた窓）で、
+  逐次版と色分け・推論候補（確信度まで）が 1 マスも違わない（`TestPredictCellsMatchesSequential`。
+  既定は新しい 8 局面だけ。全件は `predictCellsCheckBoards = 0` で 17 分）
+- **推論器が無いときは従来の分類だけ**（`classifyCellsOnly`。`Recognize` は推論器を省くとファイルを探しに行く）
+- 切り出せないマス（盤が画像の外へ出ている）は従来どおり何も返さない
+  （`Debug.Cells` には「切り出せなかった」の印が無いので `ExtractCell` で確かめる）
 
 #### セッション画像は長期キャッシュにする（`setSessionImageCache`）
 

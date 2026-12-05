@@ -377,8 +377,59 @@ func predictCells(s *session) (*[9][9]int, *[9][9]map[string]interface{}) {
 		return nil, nil
 	}
 	m := currentPredictor()
+	if m == nil {
+		return classifyCellsOnly(s), nil
+	}
+	br := s.Result.Board
+	// **認識そのもの（`suteme.Recognize`）のマスごとの記録から作る。**
+	// 以前はここで 81マスを 1 マスずつ読み、`ClassifyAt` のあとに `Predict` を
+	// 呼び直していた（駒サンプルを 2 回走査する）。学習データ全件（約 10 万
+	// サンプル）では 1 回 1.8 秒かかり、再入力はこれを 3 回通るので約 6 秒待たせていた。
+	// `Recognize` は 81マスを並列に読み、向きと駒種を 1 回の走査で求める。
+	// **答えは同じ**（`TestPredictCellsMatchesSequential`）。保存される SFEN と同じ
+	// 判断から出ることも、別の経路で組み直すより確かになる。
+	// WithRegion は検証も SnapToGrid も挟まない（座標はここまでで決まっている）
+	r, err := suteme.Recognize(s.Original, suteme.WithRegion(br),
+		suteme.WithPredictor(m), suteme.WithLenient())
+	if err != nil || r == nil || r.Debug == nil || len(r.Debug.Cells) != 81 {
+		return classifyCellsOnly(s), nil
+	}
 	var cats [9][9]int
 	var grid [9][9]map[string]interface{}
+	for _, c := range r.Debug.Cells {
+		row, col := c.Row, c.Col
+		// 切り出せないマス（盤が画像の外へ出ている）は分類も推論もしない。
+		// `Recognize` の記録には「切り出せなかった」の印が無いので、ここで確かめる
+		if br.ExtractCell(s.Original, row, col) == nil {
+			continue
+		}
+		cats[row][col] = int(c.Category)
+		if c.Category == suteme.CellEmpty {
+			grid[row][col] = map[string]interface{}{"label": suteme.EmptyLabel, "confidence": 95}
+			continue
+		}
+		// 推論器が空と言うなら分類より優先する（RecognizeBoard と同じ判断）。
+		// **色分けも一緒に覆す。** 覆さないと「空と書いてあるのに赤いマス」になる
+		if c.Class == suteme.ClassEmpty {
+			cats[row][col] = int(suteme.CellEmpty)
+			grid[row][col] = map[string]interface{}{
+				"label":      suteme.EmptyLabel,
+				"confidence": int(c.Confidence * 100),
+			}
+			continue
+		}
+		grid[row][col] = map[string]interface{}{
+			"label":      c.Piece,
+			"confidence": int(c.Confidence * 100),
+		}
+	}
+	return &cats, &grid
+}
+
+// classifyCellsOnly は推論器が無いときの色分け（空/手前/奥）だけを返す。
+// 駒種を推論しないので速く、並列にする必要は無い
+func classifyCellsOnly(s *session) *[9][9]int {
+	var cats [9][9]int
 	bc := suteme.BoardColor(s.Original, s.Result.Board)
 	bo := suteme.NewBoardOrient(s.Original, s.Result.Board, bc)
 	for row := 0; row < 9; row++ {
@@ -387,49 +438,11 @@ func predictCells(s *session) (*[9][9]int, *[9][9]map[string]interface{}) {
 			if cell == nil {
 				continue
 			}
-			cat, _ := bo.ClassifyAt(row, col, cell, bc, m)
+			cat, _ := bo.ClassifyAt(row, col, cell, bc, nil)
 			cats[row][col] = int(cat)
-			if m == nil {
-				continue
-			}
-			if cat == suteme.CellEmpty {
-				grid[row][col] = map[string]interface{}{"label": suteme.EmptyLabel, "confidence": 95}
-				continue
-			}
-			ncell := cell
-			if cat == suteme.CellPieceDown {
-				ncell = suteme.Rotate180(cell)
-			}
-			class, conf := m.Predict(ncell)
-			// 推論器が空と言うなら分類より優先する（RecognizeBoard と同じ判断）。
-			// **色分けも一緒に覆す。** 覆さないと「空と書いてあるのに赤いマス」になる
-			if class == suteme.ClassEmpty {
-				cats[row][col] = int(suteme.CellEmpty)
-				grid[row][col] = map[string]interface{}{
-					"label":      suteme.EmptyLabel,
-					"confidence": int(conf * 100),
-				}
-				continue
-			}
-			base := suteme.ClassToBaseLabel(class)
-			label := base
-			if cat == suteme.CellPieceDown {
-				if len(base) > 1 && base[0] == '+' {
-					label = "+" + strings.ToLower(base[1:])
-				} else {
-					label = strings.ToLower(base)
-				}
-			}
-			grid[row][col] = map[string]interface{}{
-				"label":      label,
-				"confidence": int(conf * 100),
-			}
 		}
 	}
-	if m == nil {
-		return &cats, nil
-	}
-	return &cats, &grid
+	return &cats
 }
 
 func abs(n int) int {
@@ -1502,53 +1515,15 @@ func handleRecognize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 各マスを認識
-	bc := suteme.BoardColor(s.Original, s.Result.Board)
-	bo := suteme.NewBoardOrient(s.Original, s.Result.Board, bc)
-	cells := make([][]map[string]interface{}, 9)
-	for row := 0; row < 9; row++ {
-		cells[row] = make([]map[string]interface{}, 9)
-		for col := 0; col < 9; col++ {
-			cell := s.Result.Board.ExtractCell(s.Original, row, col)
-			if cell == nil {
-				continue
-			}
-			// 空/向きは盤の地色を基準に判定（低確信のマスは推論器との回転照合）
-			cat, _ := bo.ClassifyAt(row, col, cell, bc, m)
-			if cat == suteme.CellEmpty {
-				cells[row][col] = map[string]interface{}{
-					"label": "none", "confidence": 95,
-				}
-				continue
-			}
-			// 駒種は gobrain で推論（後手は180度回転して先手向きに正規化）
-			ncell := cell
-			if cat == suteme.CellPieceDown {
-				ncell = suteme.Rotate180(cell)
-			}
-			class, conf := m.Predict(ncell)
-			base := suteme.ClassToBaseLabel(class)
-			label := base
-			if cat == suteme.CellPieceDown {
-				if len(base) > 1 && base[0] == '+' {
-					label = "+" + strings.ToLower(base[1:])
-				} else {
-					label = strings.ToLower(base)
-				}
-			}
-			cells[row][col] = map[string]interface{}{
-				"label":      label,
-				"confidence": int(conf * 100),
-			}
-		}
-	}
-
+	// **マスごとの結果（以前の `cells`）は返さない。** 画面は SFEN と駒数検証しか
+	// 読んでおらず、そのためだけに 81マスを 1 マスずつ推論し直していた
+	// （学習データ全件で 1 回 1.8 秒。`RecognizeBoard` は並列で 0.15 秒）。
+	// マスごとの候補が要るなら `/api/analyze` / `/api/setboard` の suggestions を使う
 	sfen := suteme.RecognizeBoard(s.Original, s.Result.Board, m)
 	validation := suteme.ValidatePieces(sfen)
 
 	resp := map[string]interface{}{
 		"sfen":       sfen,
-		"cells":      cells,
 		"validation": validation,
 	}
 	// k-NN 使用時、gobrain モデルもあれば比較用に NN の結果も返す
