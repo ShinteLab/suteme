@@ -114,3 +114,75 @@ func gradientVector(cell image.Image) []float64 {
 	}
 	return h
 }
+
+// pieceCropInset は駒の入力に使う範囲の、マス（余白を除いた内側）の縁からの寄せ幅（割合）。
+const pieceCropInset = 15
+
+// %
+
+// CellToInput は駒のマス画像を入力ベクトルにする（勾配方向の特徴。feature.go）。
+//
+// **マスの中央を固定の範囲で切り出す**（`ExtractCell` の余白を除いた内側を、さらに 15% ずつ
+// 寄せた範囲。v10）。罫線と隣のマスの写り込みを外し、駒だけを残す。
+//
+// **v9 までは駒の外接矩形（地色と違う画素を囲んだ矩形）に切り揃えていた。** 輝度の特徴では
+// それが効いた（駒がマスのどこに・どの大きさで描かれるかを消せる）が、勾配の特徴では逆に
+// 足を引っ張っていた: 駒の色が盤に近いと矩形が墨の字だけを囲み、撮るたびに揺れる。
+// 実測（見た目LOO 83 局面 / 16 見た目・手動座標。空の判定は v9 のまま）:
+//
+//	                         全マス   駒種    駒種違い  向き  完全一致
+//	外接矩形（v9）           96.61%  91.90%    212      12     16
+//	外接矩形 + 1 割の余白    95.05%  88.18%    311      17      7
+//	外接矩形を最小 70x80%    97.16%  93.19%    179       9     17
+//	マスの内側ぜんぶ         96.77%  92.33%    195      17     20
+//	内側を 5% 寄せる         97.32%  93.62%    154      22     22
+//	内側を 10% 寄せる        97.75%  94.66%    130      17     28
+//	内側を 12% 寄せる        97.86%  95.02%    117      20     28
+//	**内側を 15% 寄せる**    97.77%  94.98%    114      24     26
+//	内側を 20% 寄せる        97.84%  95.20%    104      28     27
+//
+// 8〜20% は横ばい。局面LOO（250 局面）でも 10% で全マス 99.1%・駒種 98.0%、15% で 99.3%・98.5%
+// （外接矩形は 98.9%・97.4%）。寄せるほど駒種違いは減るが向きの反転と空→駒が増えるので、中ほどを採る。
+//
+// **値は float32 の精度へ丸めてある（`quantize`）。** 学習データファイルが float32 で
+// 持つので、合わせないと `MergeSamples` の重複除去が効かなくなる
+// （ファイルから読んだサンプルと、同じマスから作り直したサンプルが食い違う）。
+func CellToInput(cell image.Image) []float64 {
+	in := trimCellPadding(cell.Bounds())
+	dx, dy := in.Dx()*pieceCropInset/100, in.Dy()*pieceCropInset/100
+	return gradientVector(cropImage(cell, image.Rect(in.Min.X+dx, in.Min.Y+dy, in.Max.X-dx, in.Max.Y-dy)))
+}
+
+// CellToInputFull は余白も含めたマス全体を入力ベクトルにする。
+//
+// **空マスの照合はこちらを使う**（空サンプルも学習側でこちらで作る。`SampleInput`）。
+// 空は罫線と木目がそのまま手掛かりなので、切り出さない。
+func CellToInputFull(cell image.Image) []float64 { return gradientVector(cell) }
+
+// SampleInput は学習サンプルの入力ベクトルを作る。
+// 空（ClassEmpty）だけマス全体を使う（CellToInputFull 参照）。
+func SampleInput(cell image.Image, class int) []float64 {
+	if class == ClassEmpty {
+		return CellToInputFull(cell)
+	}
+	return CellToInput(cell)
+}
+
+// quantize は float32 の精度へ丸める（ファイル表現と揃えるため。CellToInput 参照）
+func quantize(v float64) float64 { return float64(float32(v)) }
+
+// cropImage は画像の一部を切り出す。SubImage を持たない実装のために
+// グレースケールへ落としてから切る道も用意しておく。
+func cropImage(src image.Image, r image.Rectangle) image.Image {
+	type subImager interface {
+		SubImage(image.Rectangle) image.Image
+	}
+	r = r.Intersect(src.Bounds())
+	if r.Empty() {
+		return src
+	}
+	if s, ok := src.(subImager); ok {
+		return s.SubImage(r)
+	}
+	return ConvertGray(src).SubImage(r)
+}
