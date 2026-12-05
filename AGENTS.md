@@ -154,6 +154,7 @@ AGENTS.md の数字の出所なので、「速いが少し違う」は記録を�
 | `training/server.go` | **学習用Webサーバ**: `Serve(port)`・APIハンドラ・履歴管理・UI embed |
 | `training/version.go` | **画面に出す版**: `/api/version`（版 + ビルド情報のコミット）|
 | `training/logger.go` | **ログの差し込み口**: `SetLogger`（受け口は `*slog.Logger` だけ。設定は持たない）|
+| `training/trainprogress.go` | **学習の進み具合**: 画面が付ける印（job）ごとの工程と件数・`/api/trainprogress` |
 | `training/session.go` | **解析中の画像（セッション）**: 出し入れ（`addSession` / `getSession`）・古いものを消す・消えたときの説明 |
 | `training/api.go` | **外部からの訓練データ登録**: アクセス制御・`/api/status`・`/api/settings`・`/api/register` |
 | `training/proxy.go` | **プロキシの裏での接続元**: ヘッダをたどって本当の接続元を割り出す・このマシンからかの判定（`isLocal`）・信頼するプロキシ（`-trusted-proxy`）|
@@ -1054,6 +1055,40 @@ $env:SUTEME_REBUILD=1; go test -run TestRebuildStripData -timeout 10m -v ./train
 直結する（`SnapToGrid` の数px で最近傍が入れ替わる）ので、
 「速いが少し違う」は版を上げ直す羽目になる。上の 2 つの回帰テストは
 そのために総当たり版・両軸版を残して突き合わせている。
+
+#### 全件学習（252 局面 37s → 5s）と進み具合（2026-12-06）
+
+**全件学習の待ち時間は、局面ごとの切り出し（`samplesFromHistory`）を 1 局面ずつ回していたぶん。**
+局面どうしは互いに独立なので並列にした（`samplesFromEntries`）。
+**結果は選んだ順に並べ直してから返す**（`MergeSamples` は後勝ちなので、並びが変わると
+同じ入力に違うラベルが付いたときの勝ち負けが変わる）。
+
+実測（確認済み 252 局面・102060 サンプル・20 コア。逐次と並列を交互に 2 回ずつ）:
+
+| 工程 | 時間 |
+|---|---|
+| **切り出し（逐次 → 並列）** | **36.0 / 38.1 s → 3.8 / 3.5 s** |
+| 既存の学習データの読み込み | 0.12 s |
+| 統合（`MergeSamples`）| 1.0 s |
+| 保存 | 0.10 s |
+| k-NN の組み直し | 1 ms |
+| 帯の作り直し（覚えてあれば / サーバ起動直後の 1 回目）| 1 ms / **10.3 s** |
+
+- **学習データは 1 サンプルも変わらない**（252 局面で中身も並びも一致。回帰テストは
+  `TestSamplesFromEntriesMatchesSequential`。既定は新しい 12 局面に、履歴に無い ID と未確認の局面を混ぜる）
+- 帯の 1 回目は `warmStripCache` が起動直後に裏で済ませる。**起動してすぐ学習すると帯の 10 秒が乗る**
+
+**学習の進み具合を画面に出す。** 学習は 1 回の POST で終わるまで返事をしないので、
+何件終わったか・あと何秒かが分からなかった。画面がリクエストに印（`job`）を付けて送り、
+学習の間は `GET /api/trainprogress?job=…` を 1 秒ごとに読む（`trainprogress.go`）。
+
+- 工程は 切り出し（局面の件数）→ 待ち（別の人の学習が `trainMu` を持っている間）→ 統合と保存 →
+  帯 → 向き照合 → NN（エポックの数。回すときだけ）。**残り時間は件数を数える工程だけ**
+  （ここまでの速さから画面が見積もる）
+- **印は画面が作る。** 画面を外に開いていると複数の人が同時に学習できるので、サーバが
+  「いまの学習」を 1 つだけ持つと他の人の進み具合が出る。走っている印と同じ印は追わない
+- NN は `TrainWithProgress` で 1 エポックずつ gobrain の `Train` を呼ぶ。**300 エポックを
+  一度に呼ぶのと同じ重みになる**（`TestGobrainTrainEpochwiseMatches`）
 
 ### 認識の速さ（1 枚 2.5s → 1.0s）
 
@@ -2161,7 +2196,8 @@ go run ./_cmd/suteme-training/ [-addr localhost:8888 | -port 8888] [-base /st] [
 | `POST /api/analyze` | 画像アップロード → 盤面検出 + 分類 + 推論候補（モデルあり時）|
 | `GET /api/images/:id/:type` | `original` / `edges` / `board` 画像取得 |
 | `GET /api/cells/:id/:row/:col` | マス画像取得 |
-| `POST /api/trainhistory` | **学習**（選択した保存済み局面: `{ ids: [履歴ID], nn: bool }`。`nn` は既定 false ＝ k-NN の再構築のみ）|
+| `POST /api/trainhistory` | **学習**（選択した保存済み局面: `{ ids: [履歴ID], nn: bool, job }`。`nn` は既定 false ＝ k-NN の再構築のみ。`job` は進み具合を読むための印）|
+| `GET /api/trainprogress?job=…` | **学習の進み具合**（工程・件数・経過秒）。学習の間だけ返し、終われば 404 |
 | `POST /api/recognize` | 推論（`RecognizeBoard`）→ SFEN と駒数検証。入力タブが自動で叩く。gobrain の NN もあれば比較用に `sfen_nn` と `nn_stale` を返す。**マスごとの結果は返さない**（画面が読んでいなかった。候補は analyze / setboard の `suggestions`）|
 | `POST /api/setboard` | 手動盤面指定（`{ session, x1, y1, x2, y2 }`）→ 分類 + 推論候補 + 正規化した `bounds`。**色分けと候補は同じ判断から出す**（後述）|
 | `GET /api/history` | 保存済み局面一覧取得 |
@@ -3013,6 +3049,8 @@ AGENTS.md の実測値も `26e06136` `baeac294` のように**先頭 8 桁**で�
   **既定では gobrain NN を学習しない**（k-NN の再構築と学習データの保存だけ）ので
   数秒で終わる。NN も要るなら履歴タブの「NN（比較用）も学習し直す」を付ける
   （**累積サンプル数に比例して数十分**。上の「駒種認識 NN」の節の表を見ること）
+- **全件学習は 5 秒ほど**（252 局面。NN を回さないとき。局面の切り出しを並列にした。
+  「学習の速さ」の節）。学習の間は何件目か・残り時間を履歴タブに出す（`/api/trainprogress`）
 - **学習は同時に押されても 1 本ずつ通す**（`trainMu`。2026-11-09）。学習データは
   「読み込み → マージ → 保存」なので、ロックが無いと後から保存したほうが先に保存したほうの
   サンプルを上書きして消す。実測（`TestTrainAndSaveConcurrentKeepsAllSamples`、8 本同時・各 20 件）で
