@@ -130,7 +130,7 @@ $env:SUTEME_SLOW=1; go test -timeout 6h ./...   # 計測まで全部
 | | `fileio.go` | **ファイル表現の下回り**: float32 への丸め（`Quantize`）・`AsPeeker` |
 | | `draw.go` | Bresenham 線描画・PNG 保存 |
 
-認識は検出（`visible.go` の `hiddenCells`）を参照してよい（上向きではない）。
+認識は検出（`visible.go` の `HiddenCellsWith`）を参照してよい（上向きではない）。
 
 | ファイル | 役割 |
 |---------|------|
@@ -251,7 +251,7 @@ SFEN 文字列を生成 → ValidatePieces で駒数検証
 - `ValidateBoard` の均一性は `extractCellUnclipped`（盤の外も含める）で測る。`ExtractCell` に寄せない
 - 行間隔の上限は `h/9`（`min(w,h)/9` にしない）・`findPeaks` は端も走査する・マスの縦横比は `boardAspect` = 1.09。
   どれも盤だけを切り出した画像で 1〜3 マスずれていた原因
-- 負例を落とすために `minBoardConfidence` を上げない（格子線の薄い実盤の中継画像を落とす）
+- 負例を落とすために `MinBoardConfidence` を上げない（格子線の薄い実盤の中継画像を落とす）
 - **見えないマスは印（`CellDebug.Hidden`）だけ付け、読んだ結果は変えない。** 空きにすると手の根拠になる
 
 ### 分類と認識（`_docs/classify.md` / `_docs/recognize.md`）

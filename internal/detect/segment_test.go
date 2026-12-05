@@ -1,10 +1,14 @@
-package suteme
+package detect
 
 import (
 	"image"
 	"image/color"
 	"math"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/region"
+
+	"github.com/ShinteLab/suteme/internal/testutil"
 
 	"github.com/ShinteLab/suteme/internal/imaging"
 )
@@ -52,17 +56,17 @@ func makeSceneImage() *image.Gray {
 	// 盤
 	for y := sceneY; y < sceneY+sceneCellH*9; y++ {
 		for x := sceneX; x < sceneX+sceneCellW*9; x++ {
-			img.SetGray(x, y, color.Gray{Y: testBoardV})
+			img.SetGray(x, y, color.Gray{Y: testutil.BoardV})
 		}
 	}
 	for i := 0; i <= 9; i++ {
 		y := sceneY + i*sceneCellH
 		for x := sceneX; x < sceneX+sceneCellW*9; x++ {
-			img.SetGray(x, y, color.Gray{Y: testLineV})
+			img.SetGray(x, y, color.Gray{Y: testutil.LineV})
 		}
 		x := sceneX + i*sceneCellW
 		for y := sceneY; y < sceneY+sceneCellH*9; y++ {
-			img.SetGray(x, y, color.Gray{Y: testLineV})
+			img.SetGray(x, y, color.Gray{Y: testutil.LineV})
 		}
 	}
 	return img
@@ -72,7 +76,7 @@ func makeSceneImage() *image.Gray {
 // 盤以外の線（全幅の罫線・駒台）のほうが本数は多くても構わない
 func TestSegmentSpansFindsBoardWidth(t *testing.T) {
 	img := makeSceneImage()
-	spans := segmentSpans(BoxBlur(img, 2), segMaxCandidates)
+	spans := segmentSpans(imaging.BoxBlur(img, 2), segMaxCandidates)
 	if len(spans) == 0 {
 		t.Fatal("候補が無い")
 	}
@@ -92,7 +96,7 @@ func TestSegmentSpansFindsBoardWidth(t *testing.T) {
 // 縦線は TransposeGray で同じ処理に通す
 func TestSegmentSpansFindsBoardHeight(t *testing.T) {
 	img := makeSceneImage()
-	spans := segmentSpans(imaging.TransposeGray(BoxBlur(img, 2)), segMaxCandidates)
+	spans := segmentSpans(imaging.TransposeGray(imaging.BoxBlur(img, 2)), segMaxCandidates)
 	want1, want2 := sceneY, sceneY+sceneCellH*9
 	found := false
 	for i, s := range spans {
@@ -125,7 +129,7 @@ func TestDetectBoardInScene(t *testing.T) {
 	if worst > 0.5 {
 		t.Errorf("盤面から %.2fマスずれている: %v", worst, br.Bounds)
 	}
-	if conf < minBoardConfidence {
+	if conf < MinBoardConfidence {
 		t.Errorf("座標は合っているのに conf=%.2f で棄却される", conf)
 	}
 }
@@ -144,7 +148,7 @@ func TestPlausibleAspect(t *testing.T) {
 		{"縦長すぎ", 360, 520, false},
 	}
 	for _, tt := range tests {
-		got := plausibleAspect(BoardRegionFromRect(0, 0, tt.w, tt.h))
+		got := plausibleAspect(region.BoardRegionFromRect(0, 0, tt.w, tt.h))
 		if got != tt.want {
 			t.Errorf("%s: %dx%d = %v, want %v", tt.name, tt.w, tt.h, got, tt.want)
 		}

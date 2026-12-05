@@ -3,6 +3,8 @@ package suteme
 import (
 	"testing"
 
+	"github.com/ShinteLab/suteme/internal/testutil"
+
 	"github.com/ShinteLab/suteme/internal/classify"
 )
 
@@ -11,10 +13,10 @@ import (
 // 合成盤の後手の駒 1 枚を使い、空判定の境目（emptyMax）を動かして
 // 「分類器は空と言う」状態を作る。
 func TestOverturnEmpty(t *testing.T) {
-	img := makeBoardImage([]testPiece{{row: 2, col: 3, gote: true}})
-	br := BoardRegionFromRect(0, 0, testCell*9, testCell*9)
+	img := testutil.MakeBoardImage([]testutil.Piece{{Row: 2, Col: 3, Gote: true}})
+	br := BoardRegionFromRect(0, 0, testutil.Cell*9, testutil.Cell*9)
 	cell := br.ExtractCell(img, 2, 3)
-	_, _, cover := classify.ClassifyCellCover(cell, testBoardV, classify.EmptyCoverMax)
+	_, _, cover := classify.ClassifyCellCover(cell, testutil.BoardV, classify.EmptyCoverMax)
 	if cover <= 0 {
 		t.Fatalf("合成の駒の被覆率が測れない: %v", cover)
 	}
@@ -45,7 +47,7 @@ func TestOverturnEmpty(t *testing.T) {
 		{"推論器なし", cover * 1.2, nil, CellEmpty, false},
 	}
 	for _, c := range cases {
-		got := classifyCellInfo(cell, testBoardV, c.emptyMax, c.m)
+		got := classifyCellInfo(cell, testutil.BoardV, c.emptyMax, c.m)
 		if got.cat != c.want || got.overturned != c.overturned {
 			t.Errorf("%s: cat=%v overturned=%v（期待 %v / %v。被覆率 %.3f・境目 %.3f）",
 				c.name, got.cat, got.overturned, c.want, c.overturned, cover, c.emptyMax)
@@ -60,8 +62,8 @@ func TestOverturnEmpty(t *testing.T) {
 // ゲーム画面の直前の手の色付けのように、マス全体が盤の地色と違うと
 // 全列がグリッド線として落ちてマスクが作れない。
 func TestOverturnEmptyUnmeasured(t *testing.T) {
-	img := makeBoardImage([]testPiece{{row: 4, col: 4}})
-	br := BoardRegionFromRect(0, 0, testCell*9, testCell*9)
+	img := testutil.MakeBoardImage([]testutil.Piece{{Row: 4, Col: 4}})
+	br := BoardRegionFromRect(0, 0, testutil.Cell*9, testutil.Cell*9)
 	cell := br.ExtractCell(img, 4, 4)
 	kn := NewKNN([]TrainingSample{{Input: CellToInput(cell), Label: LabelToClass("P")}})
 

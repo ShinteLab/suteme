@@ -7,6 +7,8 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/ShinteLab/suteme/internal/detect"
+
 	"github.com/ShinteLab/suteme/internal/classify"
 
 	"github.com/ShinteLab/suteme/internal/region"
@@ -44,7 +46,7 @@ func recognizeBoardDetail(img image.Image, br *region.BoardRegion, m Predictor) 
 	// ランレングス圧縮・段区切り)は core/sfen に委譲する。
 	var grid [9][9]string
 	bc := region.BoardColor(img, br)
-	hidden := hiddenCells(img, br, bc)
+	hidden := detect.HiddenCellsWith(img, br, bc)
 	// マスの切り出しが読む輝度を、盤の範囲ぶん先に作っておく（grayplane.go。
 	// `ExtractCell` が RGBA へ写したものと同じ輝度のグレースケールを返すようになる）
 	img = imaging.WithGrayPlane(img, br.Bounds)

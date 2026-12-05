@@ -7,46 +7,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/testutil"
 )
-
-// 学習用Webサーバが保存した局面（data/）を正解データとして
-// ClassifyCellWith の 空/先手/後手 の分類精度を測る。
-//
-// data/ は .gitignore 対象なので、無ければスキップする。
-// 保存された SFEN が画像と食い違っている局面が混ざりうる（履歴を読み込んで
-// 別画像を貼り直すと前の SFEN が残る）ため、閾値での合否判定はせず
-// 数字を出すだけにしてある。`go test -run TestClassifyAccuracy -v` で見る。
-type historyFile struct {
-	Entries []historyEntry `json:"entries"`
-}
-
-type historyEntry struct {
-	ID     string `json:"id"`
-	SFEN   string `json:"sfen"`
-	Bounds struct {
-		X1, Y1, X2, Y2 int
-	} `json:"board_bounds"`
-}
-
-// findDataDir は保存済み局面（`data/history.json`）のあるディレクトリを返す。無ければ ""。
-//
-// **データをリポジトリの外に置いているなら `SUTEME_DATA_DIR` で渡す**（`data/` と学習データを
-// 持つディレクトリ。学習サーバに位置引数で渡すものと同じ）。渡さないと、データを使う
-// テストは全部スキップになる（＝通ったように見える）。
-func findDataDir() string {
-	if d := os.Getenv("SUTEME_DATA_DIR"); d != "" {
-		if _, err := os.Stat(d + "/data/history.json"); err == nil {
-			return d + "/data"
-		}
-	}
-	// カレント（通常）と worktree からの相対（.claude/worktrees/<name>/）
-	for _, d := range []string{"data", "../../../data"} {
-		if _, err := os.Stat(d + "/history.json"); err == nil {
-			return d
-		}
-	}
-	return ""
-}
 
 // sfenBoardToCategory は SFEN の盤面部分をマスの大分類に変換する
 func sfenBoardToCategory(s string) [9][9]CellCategory {
@@ -78,8 +41,15 @@ func sfenBoardToCategory(s string) [9][9]CellCategory {
 	return g
 }
 
+// 学習用Webサーバが保存した局面（data/）を正解データとして
+// ClassifyCellWith の 空/先手/後手 の分類精度を測る。
+//
+// data/ は .gitignore 対象なので、無ければスキップする。
+// 保存された SFEN が画像と食い違っている局面が混ざりうる（履歴を読み込んで
+// 別画像を貼り直すと前の SFEN が残る）ため、閾値での合否判定はせず
+// 数字を出すだけにしてある。`go test -run TestClassifyAccuracy -v` で見る。
 func TestClassifyAccuracy(t *testing.T) {
-	dir := findDataDir()
+	dir := testutil.FindDataDir()
 	if dir == "" {
 		t.Skip("data/history.json が無いのでスキップ")
 	}
@@ -87,7 +57,7 @@ func TestClassifyAccuracy(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	var h historyFile
+	var h testutil.HistoryFile
 	err = json.NewDecoder(f).Decode(&h)
 	f.Close()
 	if err != nil {

@@ -1,4 +1,4 @@
-package suteme
+package detect
 
 import (
 	"image"
@@ -131,7 +131,7 @@ func uniformityArea(img image.Image, br *region.BoardRegion) image.Rectangle {
 //
 // 実測（保存済み33局面・悪いほうの軸）: 正解座標 +0.31〜+0.97 に対し、
 // 半マスずらすと -1.00〜-0.41、周期を半分にすると -0.99〜+0.01。
-// 0.50 を上限に線形にすると、既定の棄却しきい値 minBoardConfidence(0.5) が
+// 0.50 を上限に線形にすると、既定の棄却しきい値 MinBoardConfidence(0.5) が
 // gridAlignment = 0.25 に対応する。歪みの最大 +0.01 と正解の最小 +0.31 の
 // 間なので、正解を全件通しつつ壊れた検出を落とせる。
 //

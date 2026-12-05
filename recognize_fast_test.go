@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/ShinteLab/suteme/internal/testutil"
+
 	"github.com/ShinteLab/suteme/internal/classify"
 
 	"github.com/ShinteLab/suteme/internal/imaging"
@@ -72,8 +74,8 @@ func randomKNN(t *testing.T, img image.Image, br *BoardRegion, rng *rand.Rand) *
 
 func TestMatchPieceMatchesSeparate(t *testing.T) {
 	rng := rand.New(rand.NewSource(7))
-	for name, img := range testImages(t) {
-		br := BoardRegionFromRect(0, 0, testCell*9, testCell*9)
+	for name, img := range testutil.ImageVariants(t) {
+		br := BoardRegionFromRect(0, 0, testutil.Cell*9, testutil.Cell*9)
 		kn := randomKNN(t, img, br, rng)
 		bc := BoardColor(img, br)
 		for _, emptyMax := range []float64{classify.EmptyCoverMax, 0.5, 2} {
@@ -132,8 +134,8 @@ func TestMatchPieceTieIsUp(t *testing.T) {
 // 輝度を先に作った画像から切り出したマスが、今までの切り出し（RGBA への写し）と
 // 同じ輝度・同じ入力ベクトルになること。
 func TestExtractCellGrayPlaneMatchesCopy(t *testing.T) {
-	for name, img := range testImages(t) {
-		br := BoardRegionFromRect(0, 0, testCell*9, testCell*9)
+	for name, img := range testutil.ImageVariants(t) {
+		br := BoardRegionFromRect(0, 0, testutil.Cell*9, testutil.Cell*9)
 		planed := imaging.WithGrayPlane(img, br.Bounds)
 		for r := 0; r < 9; r++ {
 			for c := 0; c < 9; c++ {
@@ -172,7 +174,7 @@ func TestExtractCellGrayPlaneMatchesCopy(t *testing.T) {
 
 // 保存済みの局面でも、分けた経路と同じ答えになること（データがあるときだけ）。
 func TestRecognizeMatchesSeparate(t *testing.T) {
-	dir, entries := loadSavedBoards(t)
+	dir, entries := testutil.LoadSavedBoards(t)
 	p, err := LoadPredictor(filepath.Dir(dir))
 	if err != nil {
 		t.Skipf("学習データが無いのでスキップ（%v）", err)
@@ -185,7 +187,7 @@ func TestRecognizeMatchesSeparate(t *testing.T) {
 		entries = entries[len(entries)-12:] // 分けた経路は遅い
 	}
 	type res struct{ cells, diff int }
-	rs := mapSavedBoards(dir, entries, func(e historyEntry, img image.Image) res {
+	rs := testutil.MapSavedBoards(dir, entries, func(e testutil.HistoryEntry, img image.Image) res {
 		b := e.Bounds
 		br := BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2)
 		r, _ := Recognize(img, WithPredictor(kn), WithRegion(br))

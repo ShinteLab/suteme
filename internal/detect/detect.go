@@ -1,4 +1,4 @@
-package suteme
+package detect
 
 import (
 	"image"
@@ -863,3 +863,7 @@ func maxInt(a, b int) int {
 	}
 	return b
 }
+
+// MinBoardConfidence は盤面領域を採用する最低信頼度（ValidateBoard の値）。
+// これを下回る検出結果は「盤面ではない」として棄却する。
+const MinBoardConfidence = 0.5

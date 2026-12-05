@@ -1,4 +1,4 @@
-package suteme
+package detect
 
 import (
 	"image"
@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // makeStripBoardImage は盤と、その外に別のもの（駒台らしき明るい矩形）が
@@ -112,7 +114,7 @@ func TestLoadStripDataRejectsGarbage(t *testing.T) {
 // 判定器が無ければ滑りの補正はしない（従来どおりの検出結果になる）。
 func TestUnslipByJudgeNoopWithoutJudge(t *testing.T) {
 	img := makeStripBoardImage(40, 40, 30, 33)
-	br := BoardRegionFromRect(40, 40, 40+30*9, 40+33*9)
+	br := region.BoardRegionFromRect(40, 40, 40+30*9, 40+33*9)
 	if got := unslipByJudge(img, br, nil); got != br {
 		t.Error("判定器が nil なのに窓が動いた")
 	}
@@ -149,14 +151,14 @@ func TestUnslipByJudgeFixesOneCellSlip(t *testing.T) {
 	}
 
 	// 右へ 1マス滑った窓を渡すと、左へ戻ること
-	slipped := BoardRegionFromRect(bx+cw, by, x2+cw, y2)
+	slipped := region.BoardRegionFromRect(bx+cw, by, x2+cw, y2)
 	got := unslipByJudge(img, slipped, j)
 	if got.Bounds.Min.X != bx {
 		t.Errorf("滑りが直らない: %v (正しくは x=%d)", got.Bounds, bx)
 	}
 
 	// 正しい窓は動かさないこと
-	correct := BoardRegionFromRect(bx, by, x2, y2)
+	correct := region.BoardRegionFromRect(bx, by, x2, y2)
 	if got := unslipByJudge(img, correct, j); got.Bounds != correct.Bounds {
 		t.Errorf("正しい窓が動いた: %v → %v", correct.Bounds, got.Bounds)
 	}
@@ -216,7 +218,7 @@ func TestUnslipByJudgeIgnoresClippedStrip(t *testing.T) {
 		t.Fatal("判定器を作れなかった")
 	}
 
-	correct := BoardRegionFromRect(bx, by, x2, y2)
+	correct := region.BoardRegionFromRect(bx, by, x2, y2)
 
 	// 帯が全部写っていれば、判定器は盤そっくりの帯に釣られて上へ動く
 	// （この局面自体は直せない。ここで確かめたいのは判定器が働いていること）

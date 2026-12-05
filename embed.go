@@ -70,20 +70,6 @@ func PredictorFrom(r io.Reader, name string) (Predictor, error) {
 	return kn, nil
 }
 
-// StripJudgeFrom は帯の判定器を io.Reader から作る（`SetStripJudge` に渡す）。
-func StripJudgeFrom(r io.Reader, name string) (*StripJudge, error) {
-	samples, err := ReadStripData(r)
-	if err != nil {
-		return nil, err
-	}
-	j := NewStripJudge(samples)
-	if j == nil {
-		return nil, fmt.Errorf("帯データが空です")
-	}
-	j.path = name
-	return j, nil
-}
-
 // OrientMatcherFrom は向きの回転照合器を io.Reader から作る
 // （`SetOrientMatcher` に渡す）。**要るのは NN を推論器にする構成だけ**で、
 // k-NN は自分で照合できる（orient.go）。

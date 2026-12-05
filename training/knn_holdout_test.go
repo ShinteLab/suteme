@@ -30,7 +30,7 @@ func chdirToData(t *testing.T) bool {
 	// テストの作業ディレクトリはパッケージのディレクトリ（training/）。
 	// 通常は 1 つ上、worktree 内なら実体のリポジトリまで遡る
 	// データをリポジトリの外に置いているなら `SUTEME_DATA_DIR` で渡す
-	// （ルートのパッケージの `findDataDir` と同じ）
+	// （`internal/testutil` の `FindDataDir` と同じ）
 	for _, d := range []string{os.Getenv("SUTEME_DATA_DIR"), "..", "../../../.."} {
 		if d == "" {
 			continue

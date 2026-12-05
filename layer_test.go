@@ -24,13 +24,6 @@ import (
 // AGENTS.md の表と食い違わせないこと。internal パッケージの窓口 `<pkg>_api.go` は公開 API の層に数える。
 var fileLayers = map[string]string{
 
-	"detect.go":   layerDetect,
-	"segment.go":  layerDetect,
-	"validate.go": layerDetect,
-	"unslip.go":   layerDetect,
-	"visible.go":  layerDetect,
-	"snapgrid.go": layerDetect,
-
 	"predictor.go":    layerRecog,
 	"label.go":        layerRecog,
 	"trainingdata.go": layerRecog,
@@ -62,6 +55,7 @@ var pkgLayers = map[string]string{
 	"classify":  layerClassify,
 	"detect":    layerDetect,
 	"recognize": layerRecog,
+	"testutil":  layerBase, // テストだけが使う補助（標準ライブラリだけに依る）
 }
 
 const (
@@ -76,7 +70,7 @@ const (
 // layerAllows は層ごとに参照してよい層（自分の層は常によい）。
 //
 // 分類と検出は並びで、互いに参照しない（検出が要る盤の地色 `BoardColor` は盤の外枠に置く）。
-// 認識は検出を参照してよい（`hiddenCells`）。
+// 認識は検出を参照してよい（`HiddenCellsWith`）。
 var layerAllows = map[string][]string{
 	layerBase:     nil,
 	layerRegion:   {layerBase},
