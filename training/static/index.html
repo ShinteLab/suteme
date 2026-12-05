@@ -231,7 +231,6 @@ body.remote .admin-only { display: none !important; }
   <button class="tab-btn active" id="tab-btn-input" onclick="switchTab('input')">入力</button>
   <button class="tab-btn" id="tab-btn-analyze" onclick="switchTab('analyze')">解析</button>
   <button class="tab-btn" id="tab-btn-history" onclick="switchTab('history')">履歴</button>
-  <button class="tab-btn" id="tab-btn-look" onclick="switchTab('look')">見た目</button>
   <button class="tab-btn" id="tab-btn-eval" onclick="switchTab('eval')">評価</button>
   <button class="tab-btn admin-only" id="tab-btn-api" onclick="switchTab('api')">API</button>
   <span class="app-version" id="app-version"></span>
@@ -251,7 +250,7 @@ body.remote .admin-only { display: none !important; }
         style="font-size:12px;background:#2d6a4f;color:#eee;border:none;padding:6px 14px;border-radius:4px;cursor:pointer;font-weight:600;white-space:nowrap">評価を実行</button>
     </div>
     <label style="font-size:12px;color:#bbb;display:flex;align-items:center;gap:6px;cursor:pointer"
-      title="評価する局面を学習データから外して k-NN を組み直します。局面数に比例して時間がかかります">
+      title="評価する局面を学習データから外して k-NN を組み直します。局面数に比例して時間がかかります。見た目LOO は局面どうしの読み合いで似た盤を束ねるので、局面を足したあとの初回はそのぶん長くなります（全部を測り直すと 247 局面で約 8 分）">
       <input type="checkbox" id="eval-holdout" checked> leave-one-out も測る（未知の局面に対する実力。数分かかります）
     </label>
     <div style="font-size:11px;color:#777;margin:6px 0 0 22px;line-height:1.7">
@@ -277,27 +276,6 @@ body.remote .admin-only { display: none !important; }
       棋譜の一覧・罫線の並んだ UI パネル）で、無関係な写真は簡単に落ちるので情報量がありません。
       10〜20 枚で十分です。入力タブで画像を開いて「この画像に盤面は無い」を押すか、
       <code>data/negative/</code> に PNG を直接コピーしても同じです。
-    </div>
-  </div>
-
-  <!-- 盤の見た目ごとの厚み。**認識率は局面数より「同じ見た目が何枚あるか」で決まる**
-       ので、次にどの盤を撮るべきかをここで示す（coverage.go）。
-       成績は最新の評価実行から取るので、評価を回さないと数字は入らない -->
-  <div style="background:#16213e;border:1px solid #2a3a5e;border-radius:4px;padding:12px;margin-bottom:12px">
-    <div style="font-size:12px;color:#bbb;margin-bottom:8px">
-      <b>盤の見た目の一覧</b>
-      <span style="color:#888">— 目標は<b>どんな盤でも読むこと</b>なので、集めるのは
-      <b>種類</b>です。同じ見た目を積んでも目標には効きません（実測: 同じ 8 枚を
-      8 種類×1枚に散らすと 79.3%、1 種類×8枚に積むと 70.6%）。
-      <b>枚数の多い順</b>＝もう撮らなくていい見た目が上に出ます。</span>
-      <span id="coverage-count" style="color:#888;float:right"></span>
-    </div>
-    <div id="coverage-list" style="overflow-x:auto"></div>
-    <div style="font-size:11px;color:#777;margin-top:8px;line-height:1.7">
-      一致率は<b>最新の評価実行</b>の手動座標での成績で、評価を回すまでは空欄になります。
-      <b>この表は「誰が登録したか」（API / UI）とは別</b>で、どの画面を写したものかで束ねています。
-      次に撮るべきなのは<b>ここに無い見た目</b>なので、この表には出せません。
-      特定の中継だけ読み切りたいときだけ、その見た目を 3〜5 枚まで積む価値があります。
     </div>
   </div>
 
@@ -398,7 +376,6 @@ Authorization: Bearer &lt;token&gt;   ※トークンを要求する設定のと
   <div style="font-size:12px;color:#888;margin-bottom:6px">
     行をクリックすると学習に使う局面として選べます（「選択した局面で学習」）。
     ラベルを直すときは行末の「再入力」から解析タブへ。
-    盤の見た目の判定は<b>見た目タブ</b>で行います。
   </div>
   <label style="font-size:12px;color:#888;display:flex;align-items:center;gap:5px;cursor:pointer;margin-bottom:6px"
     title="認識に使うのは k-NN で、これは学習データを保存した時点で更新されます。NN は /api/recognize の比較用 SFEN にしか使いません。学習には累積サンプル数に比例した時間（現状で 10 分以上）がかかります">
@@ -427,47 +404,6 @@ Authorization: Bearer &lt;token&gt;   ※トークンを要求する設定のと
     <span style="font-size:12px;color:#888;margin-left:8px">目安: 250件で約6MB・1000件で約19MB</span>
     <div id="export-result" style="display:none;margin-top:8px;padding:8px 12px;background:#0f3460;border-radius:4px;font-size:12px;line-height:1.7"></div>
   </div>
-</div>
-
-<div id="tab-look" style="display:none;max-width:var(--page-width);margin:0 auto 20px">
-  <!-- 盤の見た目。**同じ中継・同じゲーム画面かは人にしか決められない**
-       （画像サイズは撮るたびに変わるし、同じ放送でも実盤・大盤・ゲーム画面は別物）。
-       候補は署名から出すが、確定させるのは人（coverage.go）。
-       **履歴タブとは選択を共有しない。** 履歴のチェックは学習の対象選びで、
-       そこに判定作業を混ぜると互いの操作の邪魔になる -->
-  <div style="font-size:12px;color:#888;line-height:1.8;margin-bottom:10px">
-    同じ中継・同じゲーム画面には<b>同じ名前</b>を付けてください（対局名ではなく<b>画面の見た目</b>で分けます）。
-    判定そのものは認識率を上げませんが、<b>「初めて見る盤に対する実力」を測るのに要ります</b>
-    （評価タブの「見た目LOO」）。目標は<b>どんな盤でも読むこと</b>なので、
-    集めるべきは同じ見た目の枚数ではなく<b>種類</b>です。
-  </div>
-  <div id="look-progress" style="font-size:12px;color:#888;margin-bottom:6px"></div>
-
-  <div style="background:#16213e;border:1px solid #2a3a5e;border-radius:4px;padding:10px;margin-bottom:10px;
-       position:sticky;top:0;z-index:2">
-    <div style="display:flex;gap:6px;align-items:center">
-      <select id="look-select" onchange="onLookSelect()"
-        title="既に付けた見た目から選びます（新しい名前を作るときは一番上）"
-        style="flex:1;background:#0f3460;border:1px solid #2a3a5e;color:#eee;padding:5px 8px;border-radius:4px;font-size:12px"></select>
-      <input id="look-name" placeholder="新しい見た目の名前（例: NHK杯 大盤 / 中継A の実盤）"
-        style="flex:1;display:none;background:#0f3460;border:1px solid #2a3a5e;color:#eee;padding:5px 8px;border-radius:4px;font-size:12px">
-      <button id="btn-look-assign" onclick="assignLook()" disabled
-        title="このタブで選んだ局面に、この名前の見た目を付けます"
-        style="font-size:12px;background:#2d4a6a;color:#eee;border:none;padding:5px 12px;border-radius:4px;cursor:pointer;white-space:nowrap;opacity:0.4">選択した局面にこの名前を付ける</button>
-      <button id="btn-look-clear" onclick="clearLook()" disabled
-        title="選んだ局面の見た目の判定を外して未判定に戻します（間違って束ねたとき）"
-        style="font-size:12px;background:none;border:1px solid #6a2d3a;color:#ff8080;padding:5px 10px;border-radius:4px;cursor:pointer;white-space:nowrap;opacity:0.4">判定を外す</button>
-    </div>
-    <div style="font-size:11px;color:#777;margin-top:6px">
-      サムネイルを<b>クリックで選択</b>（もう一度で解除）。<b>Ctrl+クリック</b>で元画像を別ウィンドウに開きます。
-      候補の「N枚 を選ぶ」でまとめて選べます。
-    </div>
-  </div>
-
-  <div style="font-size:12px;color:#bbb;margin:0 0 4px">候補（未判定）— 似ている塊を機械が出したものです。確認して名前を付けてください</div>
-  <div id="look-suggest" style="font-size:12px;margin-bottom:12px"></div>
-  <div style="font-size:12px;color:#bbb;margin:0 0 4px">判定済みの見た目 — 名前を押すと上のプルダウンに入ります。× でその 1 枚を外します</div>
-  <div id="look-named" style="font-size:12px"></div>
 </div>
 
 <div id="tab-input">
@@ -1704,13 +1640,12 @@ async function updateHandSummary() {
 //   評価 = 保存済み局面の正解と突き合わせて認識率を測り、実行ごとに残す
 //   API  = 外部からの訓練データ登録の設定
 function switchTab(name) {
-  for (const t of ['input', 'analyze', 'history', 'look', 'eval', 'api']) {
+  for (const t of ['input', 'analyze', 'history', 'eval', 'api']) {
     document.getElementById('tab-' + t).style.display = name === t ? '' : 'none';
     // className を書き換えない（admin-only など、ほかのクラスが外れる）
     document.getElementById('tab-btn-' + t).classList.toggle('active', name === t);
   }
   if (name === 'history') refreshHistory();
-  if (name === 'look') refreshCoverage();
   if (name === 'eval') refreshEvaluations();
   if (name === 'api') loadApiSettings();
 }
@@ -1810,10 +1745,8 @@ function historyScoreHTML(latest, id) {
 }
 
 // **一覧を先に描いてから、後から入る情報を差し込む。**
-// 見た目バッジ（`api/coverage`）は署名の計算で数秒かかることがあり、
-// 認識率（`api/evaluations`）も局面数ぶん重い。以前は 3 本を直列に await
-// してから組み立てていたので、その間ずっと画面が空のままだった。
-// どちらも行の中の小さな注記なので、無い状態で描いて後から埋めればよい。
+// 認識率（`api/evaluations`）は局面数ぶん重い。行の中の小さな注記なので、
+// 無い状態で描いて後から埋めればよい。
 async function refreshHistory() {
   const res = await fetch('api/history');
   const data = await res.json();
@@ -1835,7 +1768,7 @@ async function refreshHistory() {
       <span class="hist-check">${done ? '○' : ''}</span>
       <a href="api/history/${e.id}/image" target="_blank" rel="noopener" title="元画像を別ウィンドウで開く（URL に局面 ID が入ります）"><img class="hist-thumb" src="api/history/${e.id}/thumb" loading="lazy" alt=""></a>
       <div style="flex:1;min-width:0">
-        <div style="font-size:11px;color:#888">${idChipHTML(e.id, 'margin-right:6px')}${e.created_at}${savedFromHTML(e.saved_from)}<span class="hist-look" data-id="${e.id}">${lookBadgeHTML(e.id)}</span>${
+        <div style="font-size:11px;color:#888">${idChipHTML(e.id, 'margin-right:6px')}${e.created_at}${savedFromHTML(e.saved_from)}${
           unverified ? ' <span style="color:#f0a030;border:1px solid #6a5320;border-radius:3px;padding:0 4px" title="APIから登録されました。「再入力」で解析タブに読み込んで確認し、保存し直すと学習に使えます">API / 未確認</span>' : ''}</div>
         <div style="font-size:11px;color:#bbb;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:monospace"
              title="${e.sfen}">${e.sfen}</div>
@@ -1859,25 +1792,19 @@ function savedFromHTML(from) {
   return '<span style="color:#666;margin-left:6px" title="最後に保存した接続元">' + escapeHTML(label) + '</span>';
 }
 
-// 見た目バッジと認識率を、描き終わった一覧に後から差し込む。
-// **失敗しても一覧は残す**（どちらも注記であって、一覧そのものではない）
+// 認識率を、描き終わった一覧に後から差し込む。
+// **失敗しても一覧は残す**（注記であって、一覧そのものではない）
 async function fillHistoryExtras() {
-  const looks = refreshCoverage().then(() => {
-    document.querySelectorAll('#history-list .hist-look').forEach(el => {
-      el.innerHTML = lookBadgeHTML(el.dataset.id);
-    });
-  });
-  const scores = latestEvalByEntry().then(latest => {
+  try {
+    const latest = await latestEvalByEntry();
     if (!latest) return;
     document.querySelectorAll('#history-list .hist-score').forEach(el => {
       el.innerHTML = historyScoreHTML(latest, el.dataset.id);
     });
-  });
-  await Promise.allSettled([looks, scores]);
+  } catch (_) {}
 }
 
-// 履歴の選択（学習の対象）。**見た目の判定はここを使わない**（見た目タブが
-// 自前の選択を持つ）。混ぜていた頃は、判定作業が履歴の操作の邪魔になっていた。
+// 履歴の選択（学習の対象）。
 // 未確認（API 登録直後）の行は disabled なので選択に入らない
 function historySelection() {
   return [...document.querySelectorAll('.hist-sel:checked:not(:disabled)')].map(c => c.dataset.id);
@@ -2407,6 +2334,13 @@ function pct(ok, total) {
 // マスの約 6 割は空で、空判定はほぼ 100% 当たるので、駒側が落ちても
 // 全マス一致は薄まって動かない（実測で全マス 94.7% 対 駒種 87.5% と 7pt 開く）。
 // 空が当たっているのは大前提であって、版ごとに見たいのは駒のほう
+// 人の名前で束ねていた頃の見た目LOO（名前の付いた局面だけが対象なので、今の数字とは母集団が違う）
+function unseenOldCell(m) {
+  if (!m || !m.cells) return '<td style="color:#555">—</td>';
+  return rateCell(m).replace('<td class="eval-rate">',
+    '<td class="eval-rate" style="color:#f0a030" title="人の名前で束ねていた頃の記録（名前の付いた ' + m.boards + ' 局面だけ）">');
+}
+
 function rateCell(m) {
   if (!m || !m.cells) return '<td style="color:#555">—</td>';
   const miss = m.no_board ? `<span class="miss" title="盤面を検出できず 0/81 とした局面">検出不可 ${m.no_board}</span>` : '';
@@ -2503,309 +2437,8 @@ async function markCurrentAsNegative() {
   } finally { btn.disabled = false; }
 }
 
-// 盤の見た目ごとの厚み（/api/coverage）。
-//
-// **次にどの盤を撮るべきかを決めるための表。** 認識率は局面数より
-// 「同じ見た目の盤が何枚あるか」で決まるので、薄くて読めていない見た目を上に出す。
-// 履歴タブの行に出すバッジも同じデータから作る（id → 見た目）。
-let coverageByID = {};
-let coverageShowAll = false;
-
-async function refreshCoverage() {
-  let data;
-  try { data = await (await fetch('api/coverage')).json(); } catch (_) { return; }
-  const groups = data.groups || [];
-  coverageByID = {};
-  groups.forEach(g => (g.ids || []).forEach(id => {
-    coverageByID[id] = { look: g.look, count: g.count, excess: g.excess, proposed: g.proposed };
-  }));
-  renderLookPanel(data);
-
-  const el = document.getElementById('coverage-list');
-  if (!el) return;
-  const excess = groups.filter(g => g.excess).length;
-  document.getElementById('coverage-count').textContent = groups.length
-    ? `見た目 ${groups.length} 通り・うち ${excess} 通りは ${data.target} 枚を超えて積んである` : '';
-  if (groups.length === 0) {
-    el.innerHTML = '<div style="color:#555;font-size:12px">保存した局面はありません</div>';
-    return;
-  }
-  const shown = coverageShowAll ? groups : groups.slice(0, 12);
-  const rateCell = g => {
-    if (g.rate < 0) return '<span style="color:#555" title="最新の評価に含まれていません">—</span>';
-    const c = g.rate < 0.9 ? '#ff8080' : (g.rate < 0.97 ? '#f0a030' : '#74c69d');
-    return `<span style="color:${c}">${(100 * g.rate).toFixed(1)}%</span>
-      <span style="color:#666;font-size:11px">${g.ok}/${g.cells}</span>`;
-  };
-  let html = `<table class="piece-table" style="font-size:12px">
-    <tr><th title="画像サイズで代用した「見た目」">見た目</th>
-    <th title="この見た目の局面が何枚あるか">枚数</th>
-    <th title="最新の評価実行での手動座標での一致率">一致率</th>
-    <th>局面</th></tr>`;
-  html += shown.map(g => {
-    const count = g.excess
-      ? `<span style="color:#888" title="${data.target} 枚を超えたぶんは「どんな盤でも読む」という目標には効きません（その盤に特化する投資になります）">${g.count} 枚</span>`
-      : `<span style="color:#74c69d" title="適正（1〜${data.target} 枚）">${g.count} 枚</span>`;
-    return `<tr><td style="white-space:nowrap;font-family:monospace">${escapeHTML(g.look)}</td>
-      <td>${count}</td><td style="white-space:nowrap">${rateCell(g)}</td>
-      <td>${(g.ids || []).slice(0, 5).map(id => idChipHTML(id, 'margin-right:4px')).join('')}${
-        (g.ids || []).length > 5 ? `<span style="color:#666">+${g.ids.length - 5}</span>` : ''}</td></tr>`;
-  }).join('');
-  html += '</table>';
-  if (groups.length > shown.length || coverageShowAll) {
-    html += `<div style="margin-top:6px"><button id="coverage-more"
-      style="font-size:11px;background:none;border:1px solid #444;color:#888;padding:2px 8px;border-radius:3px;cursor:pointer">${
-        coverageShowAll ? '上位だけ表示' : `残り ${groups.length - shown.length} 通りも表示`}</button></div>`;
-  }
-  // 数字の出どころ。**leave-one-out を外した実行は学習済みの局面で高く出る**ので、
-  // どの実行の数字かを必ず添える
-  if (data.run) {
-    html += `<div style="font-size:11px;color:#666;margin-top:6px">一致率の出どころ:
-      ${escapeHTML(data.run.created_at)} ${escapeHTML(data.run.label)}${
-        data.run.holdout ? '（leave-one-out）'
-          : '<span style="color:#f0a030">（leave-one-out 無し ＝ 学習済みの局面は高く出ます）</span>'}</div>`;
-  } else {
-    html += '<div style="font-size:11px;color:#666;margin-top:6px">評価をまだ実行していないので一致率は空欄です。</div>';
-  }
-  el.innerHTML = html;
-  const more = document.getElementById('coverage-more');
-  if (more) more.onclick = () => { coverageShowAll = !coverageShowAll; refreshCoverage(); };
-}
-
-document.getElementById('coverage-list').addEventListener('click', async e => {
-  const chip = e.target.closest('.id-chip');
-  if (chip) await copyIDChip(chip);
-});
-
-// 履歴の行に出す「見た目」バッジ。
-// 人が付けた名前なら薄い/十分で色分け、未判定なら灰色で「候補」と出す
-function lookBadgeHTML(id) {
-  const g = coverageByID[id];
-  if (!g) return '';
-  if (g.proposed) {
-    return ` <span style="color:#666;border:1px solid #333;border-radius:3px;padding:0 4px"
-      title="見た目が未判定です。似ている ${g.count} 枚を候補として束ねています（確定させるには名前を付けてください）"
-      >未判定 · 候補${g.count}枚</span>`;
-  }
-  const color = g.excess ? '#888' : '#74c69d';
-  return ` <span style="color:${color};border:1px solid #333;border-radius:3px;padding:0 4px"
-    title="同じ見た目の局面が ${g.count} 枚。${
-      g.excess ? 'これ以上この見た目を撮っても「どんな盤でも読む」目標には効きません' : '適正です'}"
-    >${escapeHTML(g.look)} · ${g.count}枚</span>`;
-}
-
-// 見た目タブの選択。**履歴タブのチェックボックスとは共有しない。**
-// あちらは学習の対象選びで、判定作業を混ぜると互いの操作の邪魔になる
-let lookSelection = new Set();
-
-function updateLookButtons() {
-  const n = lookSelection.size;
-  for (const [id, base] of [['btn-look-assign', '選択した局面にこの名前を付ける'], ['btn-look-clear', '判定を外す']]) {
-    const b = document.getElementById(id);
-    if (!b) continue;
-    b.disabled = n === 0;
-    b.style.opacity = n === 0 ? '0.4' : '1';
-    b.textContent = n === 0 ? base
-      : (id === 'btn-look-assign' ? `選択した ${n} 件にこの名前を付ける` : `${n} 件の判定を外す`);
-  }
-  document.querySelectorAll('#tab-look .look-thumb').forEach(el => {
-    const on = lookSelection.has(el.dataset.id);
-    el.style.outline = on ? '2px solid #4cc9f0' : '';
-    el.style.opacity = on ? '1' : '0.75';
-  });
-}
-
-// サムネイル 1 枚。クリックで選択、Ctrl+クリックで元画像
-function lookThumbHTML(id, extra) {
-  return `<span style="position:relative;flex-shrink:0">
-    <img class="look-thumb" data-id="${id}" src="api/history/${id}/thumb" loading="lazy"
-      title="${id}（クリックで選択 / Ctrl+クリックで元画像）"
-      style="height:44px;border-radius:2px;border:1px solid #2a3a5e;display:block;cursor:pointer;opacity:0.75">
-    ${extra || ''}</span>`;
-}
-
-// 見た目の判定パネル（見た目タブ）。
-//
-// **判定は人がやる。** 機械は「似ているかもしれない塊」をサムネイル付きで
-// 並べるだけ。あとは選んで名前を付けて確定させる。
-function renderLookPanel(data) {
-  const prog = document.getElementById('look-progress');
-  if (!prog) return;
-  const groups = data.groups || [];
-  prog.textContent = `判定済み ${data.named} / ${data.total} 局面`;
-  prog.style.color = data.named === data.total ? '#74c69d' : '#f0a030';
-
-  // **既に付けた名前はプルダウンから選ぶ。** 入力補完（datalist）だと
-  // 入力中の文字で候補が絞られるので、別の名前に変えるのに一度消す必要があった
-  const named = groups.filter(g => !g.proposed).sort((a, b) => b.count - a.count);
-  const sel = document.getElementById('look-select');
-  const keep = sel.value;
-  sel.innerHTML = `<option value="${NEW_LOOK}">＋ 新しい名前を付ける…</option>`
-    + named.map(g => `<option value="${escapeHTML(g.look)}">${escapeHTML(g.look)}（${g.count}枚）</option>`).join('');
-  sel.value = named.some(g => g.look === keep) ? keep : NEW_LOOK;
-  onLookSelect();
-
-  // **判定済みの見た目。名前をクリックすれば入力欄に入る**（打ち直さなくてよい）。
-  // サムネイルの × はその 1 枚だけをこの見た目から外す（＝未判定に戻す）
-  const namedEl = document.getElementById('look-named');
-  if (named.length === 0) {
-    namedEl.innerHTML = '';
-  } else {
-    const shown = named.slice(0, lookNamedShowAll ? named.length : 6);
-    namedEl.innerHTML = shown.map(g => `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
-        <button class="look-name-pick" data-look="${escapeHTML(g.look)}"
-          title="この名前をプルダウンに入れます（選んだ局面に付け替えるとき）"
-          style="font-size:11px;background:none;border:1px solid ${g.excess ? '#444' : '#2d6a4f'};
-            color:${g.excess ? '#888' : '#74c69d'};padding:2px 8px;border-radius:3px;cursor:pointer;white-space:nowrap"
-          >${escapeHTML(g.look)} · ${g.count}枚</button>
-        <div style="display:flex;gap:3px;overflow-x:auto;flex-wrap:wrap">${
-          g.ids.map(id => lookThumbHTML(id,
-            `<button class="look-drop" data-id="${id}" title="この 1 枚をこの見た目から外す（未判定に戻す）"
-              style="position:absolute;top:0;right:0;font-size:9px;line-height:1;background:#6a2d3a;color:#fff;
-                border:none;padding:1px 3px;border-radius:2px;cursor:pointer">×</button>`)).join('')}</div>
-      </div>`).join('');
-    if (named.length > shown.length || lookNamedShowAll) {
-      namedEl.innerHTML += `<button id="look-named-more"
-        style="font-size:11px;background:none;border:1px solid #444;color:#888;padding:2px 8px;border-radius:3px;cursor:pointer">${
-          lookNamedShowAll ? '上位だけ表示' : `判定済みの残り ${named.length - shown.length} 件も表示`}</button>`;
-      const more = document.getElementById('look-named-more');
-      if (more) more.onclick = () => { lookNamedShowAll = !lookNamedShowAll; refreshCoverage(); };
-    }
-  }
-
-  // 候補（未判定）を大きい塊から。1 枚だけのものは判断材料が無いので後ろ
-  const proposed = groups.filter(g => g.proposed).sort((a, b) => b.count - a.count);
-  const el = document.getElementById('look-suggest');
-  if (proposed.length === 0) {
-    el.innerHTML = '<div style="color:#74c69d">すべての局面に見た目が付いています。</div>';
-    updateLookButtons();
-    return;
-  }
-  const shown = proposed.slice(0, lookSuggestShowAll ? proposed.length : 6);
-  el.innerHTML = shown.map(g => `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
-      <button class="look-pick" data-ids="${g.ids.join(',')}"
-        title="この ${g.count} 枚を選択します（違うものが混ざっていたらサムネイルを押して外してください）"
-        style="font-size:11px;background:none;border:1px solid #2a5a6a;color:#4cc9f0;padding:2px 8px;border-radius:3px;cursor:pointer;white-space:nowrap">${g.count}枚 を選ぶ</button>
-      <div style="display:flex;gap:3px;overflow-x:auto;flex-wrap:wrap">${
-        g.ids.map(id => lookThumbHTML(id)).join('')}</div>
-    </div>`).join('');
-  if (proposed.length > shown.length || lookSuggestShowAll) {
-    el.innerHTML += `<button id="look-more"
-      style="font-size:11px;background:none;border:1px solid #444;color:#888;padding:2px 8px;border-radius:3px;cursor:pointer;margin-top:4px">${
-        lookSuggestShowAll ? '上位だけ表示' : `残り ${proposed.length - shown.length} 候補も表示`}</button>`;
-    const more = document.getElementById('look-more');
-    if (more) more.onclick = () => { lookSuggestShowAll = !lookSuggestShowAll; refreshCoverage(); };
-  }
-  updateLookButtons(); // 描き直したので選択の枠を貼り直す
-}
-let lookSuggestShowAll = false;
-let lookNamedShowAll = false;
-
-// 判定済みの見た目のパネル。
-//   名前ボタン … 入力欄に入れるだけ（打ち直しを避ける）
-//   サムネイルの × … その 1 枚をこの見た目から外す（間違って束ねたときの逃げ道）
-document.getElementById('look-named').addEventListener('click', async e => {
-  const drop = e.target.closest('.look-drop');
-  if (drop) {
-    e.preventDefault();
-    e.stopPropagation();
-    await setLook([drop.dataset.id], '');
-    return;
-  }
-  const pick = e.target.closest('.look-name-pick');
-  if (!pick) return;
-  const sel = document.getElementById('look-select');
-  sel.value = pick.dataset.look;
-  onLookSelect();
-});
-
-// 新しい名前を作るときだけ入力欄を出す
-const NEW_LOOK = '__new__'; // 見た目の名前としては使わない印
-function onLookSelect() {
-  const sel = document.getElementById('look-select');
-  const input = document.getElementById('look-name');
-  const isNew = sel.value === NEW_LOOK;
-  input.style.display = isNew ? '' : 'none';
-  if (isNew) input.focus();
-}
-
-// 付けようとしている名前。プルダウンで既存を選ぶか、新規なら入力欄の値
-function currentLookName() {
-  const sel = document.getElementById('look-select');
-  return sel.value === NEW_LOOK
-    ? document.getElementById('look-name').value.trim()
-    : sel.value;
-}
-
-// setLook は見た目を付ける / 外す（look が空なら未判定に戻す）
-async function setLook(ids, look) {
-  if (ids.length === 0) return;
-  await fetch('api/look', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ids, look }),
-  });
-  lookSelection.clear();
-  await refreshCoverage();
-}
-
-// 見た目タブのクリック。サムネイル＝選択のトグル、Ctrl+クリック＝元画像
-document.getElementById('tab-look').addEventListener('click', e => {
-  const thumb = e.target.closest('.look-thumb');
-  if (thumb) {
-    const id = thumb.dataset.id;
-    if (e.ctrlKey || e.metaKey) {
-      window.open('api/history/' + id + '/image', '_blank', 'noopener');
-      return;
-    }
-    if (lookSelection.has(id)) lookSelection.delete(id);
-    else lookSelection.add(id);
-    updateLookButtons();
-    return;
-  }
-  const btn = e.target.closest('.look-pick');
-  if (!btn) return;
-  lookSelection = new Set(btn.dataset.ids.split(','));
-  updateLookButtons();
-});
-
-// 選択した局面の見た目を外す（未判定に戻す）。
-// **間違って束ねたときに戻せないと、判定作業そのものが怖くて進められない**
-async function clearLook() {
-  const ids = [...lookSelection];
-  if (ids.length === 0) return;
-  if (!confirm(`${ids.length} 件の見た目の判定を外しますか？`)) return;
-  const btn = document.getElementById('btn-look-clear');
-  btn.disabled = true;
-  try {
-    await setLook(ids, '');
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-// 選択した局面に見た目の名前を付ける。**名前を空にすると未判定に戻る**
-async function assignLook() {
-  const ids = [...lookSelection];
-  if (ids.length === 0) return;
-  const look = currentLookName();
-  if (!look) {
-    // **空で押しても判定は外さない。** 外すのは「判定を外す」ボタンの仕事で、
-    // 名前の付け忘れと取り違えると人が付けた判定を黙って消すことになる
-    document.getElementById('look-name').focus();
-    return;
-  }
-  const btn = document.getElementById('btn-look-assign');
-  btn.disabled = true;
-  try {
-    await setLook(ids, look);
-  } finally {
-    btn.disabled = false;
-  }
-}
-
 async function refreshEvaluations() {
   refreshNegatives();
-  refreshCoverage();
   const data = await (await fetch('api/evaluations')).json();
   evalRuns = data.runs || [];
   const el = document.getElementById('eval-runs');
@@ -2817,7 +2450,7 @@ async function refreshEvaluations() {
   let html = `<table class="piece-table" style="font-size:12px">
     <tr><th title="実行した日時とラベル">日時 / ラベル</th><th>局面</th><th title="保存座標との差が 0.5マス以内だった局面。橙の数字は「その座標が検出器の出力そのもの」だった件数で、突き合わせても何も測れていない（出所別の内訳は行をクリック）">検出</th>
     <th>手動</th><th>自動</th><th title="評価する局面を学習から外した k-NN。同じ見た目の別局面は学習データに残るので高く出る">LOO 手動</th><th>LOO 自動</th>
-    <th title="その盤（見た目）を丸ごと学習から外した k-NN＝初めて見る盤に対する実力。suteme の目標はこちら。見た目が判定済みの局面だけが対象" style="color:#4cc9f0">見た目LOO</th>
+    <th title="似た盤（機械が局面どうしの読み合いで束ねたもの）を丸ごと学習から外した k-NN＝初めて見る盤に対する実力。suteme の目標はこちら。橙は人の名前で束ねていた頃の記録（名前の付いた局面だけが対象）" style="color:#4cc9f0">見た目LOO</th>
     <th title="盤面が写っていない画像を盤として採用しなかった割合">負例</th><th></th></tr>`;
   html += evalRuns.map((r, i) => {
     const d = r.detect_summary || {};
@@ -2829,7 +2462,7 @@ async function refreshEvaluations() {
         <span class="sub">${d.aligned || 0}/${d.boards || 0}${d.exact
           ? `<span style="color:#f0a030" title="保存座標が検出結果そのものだった局面。自己充足なので検出の成績には数えられない"> ＝検出 ${d.exact}</span>` : ''}</span></td>
       ${rateCell(r.manual)}${rateCell(r.auto)}${rateCell(r.manual_holdout)}${rateCell(r.auto_holdout)}
-      ${rateCell(r.manual_look)}
+      ${r.manual_unseen ? rateCell(r.manual_unseen) : unseenOldCell(r.manual_look)}
       ${negativeCell(r.negative)}
       <td><button class="eval-del admin-only" data-id="${r.id}" title="この記録を削除する"
         style="font-size:11px;background:none;border:1px solid #6a2d3a;color:#ff8080;padding:1px 6px;border-radius:3px;cursor:pointer">×</button></td>
@@ -2931,7 +2564,8 @@ function showEvalDetail(i) {
         : '');
     return `<tr><td style="white-space:nowrap">${idChipHTML(e.id)}${src}</td>
       <td style="text-align:left">${det}</td>
-      ${cell(e.manual)}${cell(e.auto)}${cell(e.manual_holdout)}${cell(e.auto_holdout)}${cell(e.manual_look)}</tr>`;
+      ${cell(e.manual)}${cell(e.auto)}${cell(e.manual_holdout)}${cell(e.auto_holdout)}${cell(e.manual_unseen || e.manual_look)}
+      <td style="color:#888" title="機械が束ねた見た目の番号。同じ番号の局面を丸ごと学習から外して読んだ">${e.group || ''}</td></tr>`;
   }).join('');
   const m = r.manual_holdout || r.manual;
   const a = r.auto_holdout || r.auto;
@@ -2948,7 +2582,11 @@ function showEvalDetail(i) {
       ${r.seconds ? r.seconds.toFixed(1) + '秒' : ''}
       ${detectBySourceHTML(r)}
       ${a ? `<br><b style="color:#bbb">${r.auto_holdout ? 'LOO ' : ''}自動</b>: ${perBoard(a)}` : ''}
-      ${r.manual_look ? `<br><b style="color:#4cc9f0">見た目LOO</b>（初めて見る盤に対する実力・判定済み ${r.manual_look.boards} 局面）:
+      ${r.manual_unseen ? `<br><b style="color:#4cc9f0">見た目LOO</b>（初めて見る盤に対する実力・${r.manual_unseen.boards} 局面を
+        <span title="局面どうしの読み合いで束ねたしきい値 ${(r.unseen_threshold || 0).toFixed(3)}${r.unseen_calibrated ? '（人の名前から校正）' : '（既定値）'}">${r.unseen_groups} 通りに束ねた</span>）:
+        ${pct(r.manual_unseen.ok, r.manual_unseen.cells)} / 駒 ${pct(r.manual_unseen.piece_ok, r.manual_unseen.piece_cells)} /
+        ${perBoard(r.manual_unseen)}`
+      : r.manual_look ? `<br><b style="color:#f0a030">見た目LOO</b>（人の名前で束ねていた頃・名前の付いた ${r.manual_look.boards} 局面）:
         ${pct(r.manual_look.ok, r.manual_look.cells)} / 駒 ${pct(r.manual_look.piece_ok, r.manual_look.piece_cells)} /
         ${perBoard(r.manual_look)}` : ''}
       ${m ? `<br>誤りの内訳（${r.manual_holdout ? 'LOO ' : ''}手動座標）: 空→駒 ${m.empty_as_piece} / 駒→空 ${m.piece_as_empty} /
@@ -2957,7 +2595,7 @@ function showEvalDetail(i) {
         向きの反転 ${a.orient_flip} / 駒種違い ${a.type_miss} / 駒マスの駒種 ${pct(a.piece_ok, a.piece_cells)}` : ''}
     </div>
     <table class="piece-table" style="font-size:12px">
-      <tr><th>局面</th><th title="手動座標との差（マス）">検出のずれ</th><th>手動</th><th>自動</th><th>LOO 手動</th><th>LOO 自動</th><th title="その見た目を丸ごと外した k-NN">見た目LOO</th></tr>
+      <tr><th>局面</th><th title="手動座標との差（マス）">検出のずれ</th><th>手動</th><th>自動</th><th>LOO 手動</th><th>LOO 自動</th><th title="その見た目の束を丸ごと外した k-NN">見た目LOO</th><th title="機械が束ねた見た目の番号">束</th></tr>
       ${rows}</table>
     ${negativeDetailHTML(r.negative)}`;
 }

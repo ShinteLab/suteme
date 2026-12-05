@@ -165,8 +165,12 @@ type EvalEntry struct {
 	// *Holdout はこの局面を学習から外した k-NN での成績（holdout=false なら nil）
 	ManualHoldout *EvalMetrics `json:"manual_holdout,omitempty"`
 	AutoHoldout   *EvalMetrics `json:"auto_holdout,omitempty"`
-	// ManualLook は**その見た目を丸ごと**学習から外した k-NN での成績（手動座標）。
-	// 見た目が未判定の局面では nil
+	// ManualUnseen は**その局面の見た目の束を丸ごと**学習から外した k-NN での成績
+	// （手動座標）＝初めて見る盤としての成績。束は機械が決める（lookgroup.go）
+	ManualUnseen *EvalMetrics `json:"manual_unseen,omitempty"`
+	// Group は機械が束ねた見た目の番号（1 始まり。holdout=false なら 0）
+	Group int `json:"group,omitempty"`
+	// ManualLook は人が付けた見た目の名前で束ねていた頃の記録（読み出しのみ。今は書かない）
 	ManualLook *EvalMetrics `json:"manual_look,omitempty"`
 }
 
@@ -196,12 +200,20 @@ type EvalRun struct {
 	Auto          EvalMetrics   `json:"auto"`
 	ManualHoldout *EvalMetrics  `json:"manual_holdout,omitempty"`
 	AutoHoldout   *EvalMetrics  `json:"auto_holdout,omitempty"`
-	// ManualLook は**見た目ホールドアウト**（その盤を丸ごと学習から外す）の集計。
+	// ManualUnseen は**見た目ホールドアウト**（その盤を丸ごと学習から外す）の集計。
 	//
 	// **「どんな盤でも読む」という目標に対する実力はこの数字。**
 	// 局面 leave-one-out（`ManualHoldout`）は同じ見た目の別局面が学習データに
-	// 残るので高く出る。対象は**見た目が判定済みの局面だけ**なので、
-	// `Manual` とは母集団が違う（`ManualLook.Boards` で分かる）
+	// 残るので高く出る。何を同じ盤とみなすかは機械が局面どうしの助け合いで決める
+	// （`machineLookGroups`）。対象は確認済みで盤面座標のある局面すべて
+	ManualUnseen *EvalMetrics `json:"manual_unseen,omitempty"`
+	// UnseenGroups / UnseenThreshold は束の数と、束ねたしきい値。
+	// UnseenCalibrated なら しきい値を人の名前から取った（偽なら既定値）
+	UnseenGroups     int     `json:"unseen_groups,omitempty"`
+	UnseenThreshold  float64 `json:"unseen_threshold,omitempty"`
+	UnseenCalibrated bool    `json:"unseen_calibrated,omitempty"`
+	// ManualLook は人が付けた見た目の名前で束ねていた頃の集計（読み出しのみ。今は書かない）。
+	// 対象が名前の付いた 83 局面だけなので、ManualUnseen とは母集団が違う
 	ManualLook *EvalMetrics `json:"manual_look,omitempty"`
 
 	Entries []EvalEntry `json:"entries"`
@@ -497,6 +509,7 @@ func runEvaluation(ids []string, label string, holdout bool) (*EvalRun, error) {
 	}
 
 	var holdoutKNN, lookKNN map[string]*suteme.KNN
+	var grouping *LookGrouping
 	if holdout {
 		logger().Info("evaluate: leave-one-out 用の学習データを作成中", "boards", len(h.Entries))
 		holdoutKNN = holdoutPredictors(h.Entries, func(e HistoryEntry) string { return e.ID })
@@ -504,12 +517,24 @@ func runEvaluation(ids []string, label string, holdout bool) (*EvalRun, error) {
 		run.AutoHoldout = &EvalMetrics{}
 
 		// **見た目ホールドアウト＝目標（どんな盤でも読む）に対する実力。**
-		// 束ねる数は見た目の数なので、局面ごとに組み直すより速い
+		// 何を同じ盤とみなすかは機械が束ねる。足りない組の助け合いだけを測る
+		// （初回は局面数の 2 乗に比例して数分かかる）
+		g, err := machineLookGroups(h.Entries)
+		if err != nil {
+			return nil, err
+		}
+		grouping = g
+		run.UnseenGroups, run.UnseenThreshold, run.UnseenCalibrated = g.Groups, g.Threshold, g.Calibrated
+		logger().Info("evaluate: 見た目を機械で束ねました", "groups", g.Groups,
+			"threshold", fmt.Sprintf("%.3f", g.Threshold), "calibrated", g.Calibrated, "measured", g.Measured)
 		lookKNN = holdoutPredictors(h.Entries, func(e HistoryEntry) string {
-			return strings.TrimSpace(e.Look)
+			if k := g.Group[e.ID]; k > 0 {
+				return fmt.Sprintf("g%d", k)
+			}
+			return ""
 		})
 		if len(lookKNN) > 0 {
-			run.ManualLook = &EvalMetrics{}
+			run.ManualUnseen = &EvalMetrics{}
 		}
 	}
 
@@ -541,14 +566,17 @@ func runEvaluation(ids []string, label string, holdout bool) (*EvalRun, error) {
 
 		// 見た目ホールドアウトは**手動座標だけ**で測る。盤面検出は学習データに
 		// 依存しないので、自動で測っても局面ホールドアウトと同じ数字になる
-		if look := strings.TrimSpace(t.entry.Look); look != "" {
-			if kn, ok := lookKNN[look]; ok {
-				ml := EvalMetrics{}
-				if g, _, err := recognizeGrid(t.img, kn, suteme.WithRect(t.snap.Min.X, t.snap.Min.Y, t.snap.Max.X, t.snap.Max.Y)); err == nil {
-					ml = gradeBoard(t.want, g)
+		if grouping != nil {
+			if k := grouping.Group[t.entry.ID]; k > 0 {
+				res.Group = k
+				if kn, ok := lookKNN[fmt.Sprintf("g%d", k)]; ok {
+					mu := EvalMetrics{}
+					if g, _, err := recognizeGrid(t.img, kn, suteme.WithRect(t.snap.Min.X, t.snap.Min.Y, t.snap.Max.X, t.snap.Max.Y)); err == nil {
+						mu = gradeBoard(t.want, g)
+					}
+					res.ManualUnseen = &mu
+					run.ManualUnseen.add(mu)
 				}
-				res.ManualLook = &ml
-				run.ManualLook.add(ml)
 			}
 		}
 

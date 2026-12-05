@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -174,7 +175,92 @@ func TestLookGroupHoldout(t *testing.T) {
 	if !chdirToData(t) {
 		t.Fatal("data/history.json が見つかりません")
 	}
+	unseenHoldout(t, loadHistory(), group)
+}
+
+// TestMachineLookGroups は評価タブと同じ機械の束ね方で見た目LOO を測る（調査用）。
+//
+//	$env:SUTEME_LOOKGROUP=1; go test -run TestMachineLookGroups -timeout 3h -v ./training
+//
+// data/look_pairs.json（局面どうしの助け合いの控え）を作る・使う。続けて、
+// 控えから束ね直すと何も測らないこと、1 局面の控えを消すとその局面の組だけを
+// 測り直して同じ束になることを確かめる。
+func TestMachineLookGroups(t *testing.T) {
+	if os.Getenv("SUTEME_LOOKGROUP") == "" {
+		t.Skip("SUTEME_LOOKGROUP が空なのでスキップ（調査用）")
+	}
+	if !chdirToData(t) {
+		t.Fatal("data/history.json が見つかりません")
+	}
 	h := loadHistory()
+	start := time.Now()
+	g, err := machineLookGroups(h.Entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("束 %d / 局面 %d / しきい値 %.3f（校正 %v）/ 測った組 %d（%s）",
+		g.Groups, len(g.Group), g.Threshold, g.Calibrated, g.Measured, time.Since(start).Round(time.Second))
+
+	// 控えだけで束ね直せる
+	g2, err := machineLookGroups(h.Entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g2.Measured != 0 || !reflect.DeepEqual(g.Group, g2.Group) {
+		t.Errorf("控えから束ね直すと: 測った組 %d / 同じ束 %v", g2.Measured, reflect.DeepEqual(g.Group, g2.Group))
+	}
+
+	// 1 局面の控えを消すと、その局面の組（局面数の 2 倍）だけを測り直す
+	var drop string
+	for id := range g.Group {
+		if drop == "" || id < drop {
+			drop = id
+		}
+	}
+	st := loadLookPairs()
+	delete(st.Boards, drop)
+	if err := writeJSONFile(lookPairsFile, st); err != nil {
+		t.Fatal(err)
+	}
+	start = time.Now()
+	g3, err := machineLookGroups(h.Entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("1 局面（%s）を測り直す: 測った組 %d（%s）", drop, g3.Measured, time.Since(start).Round(time.Second))
+	if want := 2 * (len(g.Group) - 1); g3.Measured != want || !reflect.DeepEqual(g.Group, g3.Group) {
+		t.Errorf("測り直し: 測った組 %d（期待 %d）/ 同じ束 %v", g3.Measured, want, reflect.DeepEqual(g.Group, g3.Group))
+	}
+
+	// 束の中身（人の名前）
+	members := map[int][]string{}
+	for _, e := range h.Entries {
+		if k := g.Group[e.ID]; k > 0 {
+			name := strings.TrimSpace(e.Look)
+			if name == "" {
+				name = "-"
+			}
+			members[k] = append(members[k], name)
+		}
+	}
+	for k := 1; k <= g.Groups; k++ {
+		cnt := map[string]int{}
+		for _, n := range members[k] {
+			cnt[n]++
+		}
+		t.Logf("束%d: %d 局面 %v", k, len(members[k]), cnt)
+	}
+
+	group := map[string]string{}
+	for id, k := range g.Group {
+		group[id] = fmt.Sprintf("g%d", k)
+	}
+	unseenHoldout(t, h, group)
+}
+
+// unseenHoldout は与えた束ね方で見た目LOO を測ってログに出す。
+func unseenHoldout(t *testing.T, h *HistoryData, group map[string]string) {
+	t.Helper()
 	keyOf := func(e HistoryEntry) string { return group[e.ID] }
 	kns := holdoutPredictors(h.Entries, keyOf)
 
@@ -234,24 +320,4 @@ func gridString(g *[9][9]string) string {
 		}
 	}
 	return sb.String()
-}
-
-// parallelIndex は 0..n-1 を workers 本で回す。
-func parallelIndex(n, workers int, f func(i int)) {
-	ch := make(chan int)
-	var wg sync.WaitGroup
-	for w := 0; w < workers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for i := range ch {
-				f(i)
-			}
-		}()
-	}
-	for i := 0; i < n; i++ {
-		ch <- i
-	}
-	close(ch)
-	wg.Wait()
 }
