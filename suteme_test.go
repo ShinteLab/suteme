@@ -22,20 +22,9 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// stubPredictor は常に同じ駒種を返す推論器（LoadSFEN の配線確認用）
-type stubPredictor struct {
-	class int
-	calls int
-}
-
-func (s *stubPredictor) Predict(cell image.Image) (int, float64) {
-	s.calls++
-	return s.class, 1.0
-}
-
 func TestLoadSFENWithEmptyBoard(t *testing.T) {
 	img := testutil.MakeBoardImage(nil)
-	p := &stubPredictor{class: LabelToClass("K")}
+	p := &testutil.StubPredictor{Class: LabelToClass("K")}
 
 	got, err := LoadSFENWith(img, p)
 	if err != nil {
@@ -44,8 +33,8 @@ func TestLoadSFENWithEmptyBoard(t *testing.T) {
 	if want := "9/9/9/9/9/9/9/9/9"; got != want {
 		t.Errorf("LoadSFENWith = %q, want %q", got, want)
 	}
-	if p.calls != 0 {
-		t.Errorf("空マスで推論器が %d 回呼ばれた", p.calls)
+	if p.Calls != 0 {
+		t.Errorf("空マスで推論器が %d 回呼ばれた", p.Calls)
 	}
 }
 
@@ -55,7 +44,7 @@ func TestLoadSFENWithPieces(t *testing.T) {
 		{Row: 2, Col: 3, Gote: true},
 		{Row: 6, Col: 5},
 	})
-	p := &stubPredictor{class: LabelToClass("K")}
+	p := &testutil.StubPredictor{Class: LabelToClass("K")}
 
 	got, err := LoadSFENWith(img, p)
 	if err != nil {
@@ -64,8 +53,8 @@ func TestLoadSFENWithPieces(t *testing.T) {
 	if want := "9/9/3k5/9/9/9/5K3/9/9"; got != want {
 		t.Errorf("LoadSFENWith = %q, want %q", got, want)
 	}
-	if p.calls != 2 {
-		t.Errorf("推論器の呼び出し回数 = %d, want 2", p.calls)
+	if p.Calls != 2 {
+		t.Errorf("推論器の呼び出し回数 = %d, want 2", p.Calls)
 	}
 }
 
@@ -75,7 +64,7 @@ func TestLoadSFENWithPromoted(t *testing.T) {
 		{Row: 4, Col: 4, Gote: true},
 		{Row: 5, Col: 4},
 	})
-	p := &stubPredictor{class: LabelToClass("+P")}
+	p := &testutil.StubPredictor{Class: LabelToClass("+P")}
 
 	got, err := LoadSFENWith(img, p)
 	if err != nil {
@@ -95,14 +84,14 @@ func TestLoadSFENWithBoardNotFound(t *testing.T) {
 		}
 	}
 
-	_, err := LoadSFENWith(img, &stubPredictor{})
+	_, err := LoadSFENWith(img, &testutil.StubPredictor{})
 	if !errors.Is(err, ErrBoardNotFound) {
 		t.Fatalf("err = %v, want ErrBoardNotFound", err)
 	}
 }
 
 func TestLoadSFENWithInvalidArgs(t *testing.T) {
-	if _, err := LoadSFENWith(nil, &stubPredictor{}); err == nil {
+	if _, err := LoadSFENWith(nil, &testutil.StubPredictor{}); err == nil {
 		t.Error("画像 nil でエラーにならない")
 	}
 	if _, err := LoadSFENWith(testutil.MakeBoardImage(nil), nil); !errors.Is(err, ErrNoPredictor) {
@@ -112,7 +101,7 @@ func TestLoadSFENWithInvalidArgs(t *testing.T) {
 
 // SetPredictor で差し替えた推論器が LoadSFEN から使われること
 func TestLoadSFENUsesSetPredictor(t *testing.T) {
-	p := &stubPredictor{class: LabelToClass("K")}
+	p := &testutil.StubPredictor{Class: LabelToClass("K")}
 	SetPredictor(p)
 	defer SetPredictor(nil)
 

@@ -1,4 +1,4 @@
-package suteme
+package recognize
 
 import (
 	"image"
@@ -6,6 +6,8 @@ import (
 	"math/rand"
 	"path/filepath"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/region"
 
 	"github.com/ShinteLab/suteme/internal/testutil"
 
@@ -19,46 +21,46 @@ import (
 // 認識の速い経路が、素直に書いた経路と同じ答えを返すこと（「認識の速さ」の節）。
 //
 //   - 向きと駒種を 1 回の走査にまとめる（`KNN.matchPiece`）
-//   - マスの輝度を盤ごとに先に作る（`recognizeBoardDetail` の `WithGrayPlane`）
+//   - マスの輝度を盤ごとに先に作る（`RecognizeBoardDetail` の `WithGrayPlane`）
 //
 // どちらも計算の中身は変えていないので、盤面・向き・駒種・確信度（ビット単位）が一致する。
 
 // classifyCellSeparate は `classifyCellInfo` + `Predict` を、向きの照合 2 回と
 // 駒種の推論 1 回に分けて書いたもの（まとめる前の実装）。
-func classifyCellSeparate(cell image.Image, boardColor uint8, emptyMax float64, kn *KNN) (cat CellCategory, overturned bool, class int, conf float64) {
+func classifyCellSeparate(cell image.Image, boardColor uint8, emptyMax float64, kn *KNN) (cat classify.CellCategory, overturned bool, class int, conf float64) {
 	cat, _, cover := classify.ClassifyCellCover(cell, boardColor, emptyMax)
-	rot := Rotate180(cell)
+	rot := imaging.Rotate180(cell)
 	up := kn.PieceDistance(cell)
 	down := kn.PieceDistance(rot)
-	if cat == CellEmpty {
+	if cat == classify.CellEmpty {
 		if cover != classify.CoverUnmeasured && cover < emptyMax*overturnCoverFrac {
-			return CellEmpty, false, -1, 0
+			return classify.CellEmpty, false, -1, 0
 		}
 		pd := math.Min(up, down)
-		if pd/emptyDistNorm > overturnPieceMax {
-			return CellEmpty, false, -1, 0
+		if pd/EmptyDistNorm > overturnPieceMax {
+			return classify.CellEmpty, false, -1, 0
 		}
 		if _, empty := kn.matchesEmpty(cell, rot, pd); empty {
-			return CellEmpty, false, -1, 0
+			return classify.CellEmpty, false, -1, 0
 		}
 		overturned = true
 	}
-	cat, ncell := CellPieceUp, cell
+	cat, ncell := classify.CellPieceUp, cell
 	if down < up {
-		cat, ncell = CellPieceDown, rot
+		cat, ncell = classify.CellPieceDown, rot
 	}
 	class, conf = kn.Predict(ncell)
 	return cat, overturned, class, conf
 }
 
 // randomKNN は合成盤のマスから作った入力に雑音を足したサンプルで k-NN を作る。
-func randomKNN(t *testing.T, img image.Image, br *BoardRegion, rng *rand.Rand) *KNN {
+func randomKNN(t *testing.T, img image.Image, br *region.BoardRegion, rng *rand.Rand) *KNN {
 	t.Helper()
 	var samples []TrainingSample
 	for r := 0; r < 9; r++ {
 		for c := 0; c < 9; c++ {
 			cell := br.ExtractCell(img, r, c)
-			for _, in := range [][]float64{CellToInput(cell), CellToInput(Rotate180(cell)), CellToInputFull(cell)} {
+			for _, in := range [][]float64{CellToInput(cell), CellToInput(imaging.Rotate180(cell)), CellToInputFull(cell)} {
 				for k := 0; k < 3; k++ {
 					v := make([]float64, len(in))
 					for i := range v {
@@ -75,9 +77,9 @@ func randomKNN(t *testing.T, img image.Image, br *BoardRegion, rng *rand.Rand) *
 func TestMatchPieceMatchesSeparate(t *testing.T) {
 	rng := rand.New(rand.NewSource(7))
 	for name, img := range testutil.ImageVariants(t) {
-		br := BoardRegionFromRect(0, 0, testutil.Cell*9, testutil.Cell*9)
+		br := region.BoardRegionFromRect(0, 0, testutil.Cell*9, testutil.Cell*9)
 		kn := randomKNN(t, img, br, rng)
-		bc := BoardColor(img, br)
+		bc := region.BoardColor(img, br)
 		for _, emptyMax := range []float64{classify.EmptyCoverMax, 0.5, 2} {
 			for r := 0; r < 9; r++ {
 				for c := 0; c < 9; c++ {
@@ -87,14 +89,14 @@ func TestMatchPieceMatchesSeparate(t *testing.T) {
 					if got.cat != cat || got.overturned != over {
 						t.Fatalf("%s (%d,%d) 境目 %.2f: cat=%v overturned=%v（分けた経路は %v / %v）", name, r, c, emptyMax, got.cat, got.overturned, cat, over)
 					}
-					if cat == CellEmpty {
+					if cat == classify.CellEmpty {
 						continue
 					}
 					if !got.predicted || got.class != class || math.Float64bits(got.conf) != math.Float64bits(conf) {
 						t.Fatalf("%s (%d,%d) 境目 %.2f: class=%d conf=%v（分けた経路は %d / %v）", name, r, c, emptyMax, got.class, got.conf, class, conf)
 					}
 					// 先に試す向きを変えても答えは同じ
-					rot := Rotate180(cell)
+					rot := imaging.Rotate180(cell)
 					d1, t1 := kn.matchPiece(cell, rot, false)
 					d2, t2 := kn.matchPiece(cell, rot, true)
 					if d1 != d2 || t1 != t2 {
@@ -120,7 +122,7 @@ func TestMatchPieceTieIsUp(t *testing.T) {
 	}
 	other := gradientVector(strokeImage(40, 10, true))
 	kn := NewKNN([]TrainingSample{{Input: other, Label: 3}, {Input: gradientVector(strokeImage(40, 25, false)), Label: 5}})
-	rot := Rotate180(img)
+	rot := imaging.Rotate180(img)
 	if up, down := kn.PieceDistance(img), kn.PieceDistance(rot); up != down {
 		t.Fatalf("対称の入力のはずが距離が違う: %v / %v", up, down)
 	}
@@ -135,7 +137,7 @@ func TestMatchPieceTieIsUp(t *testing.T) {
 // 同じ輝度・同じ入力ベクトルになること。
 func TestExtractCellGrayPlaneMatchesCopy(t *testing.T) {
 	for name, img := range testutil.ImageVariants(t) {
-		br := BoardRegionFromRect(0, 0, testutil.Cell*9, testutil.Cell*9)
+		br := region.BoardRegionFromRect(0, 0, testutil.Cell*9, testutil.Cell*9)
 		planed := imaging.WithGrayPlane(img, br.Bounds)
 		for r := 0; r < 9; r++ {
 			for c := 0; c < 9; c++ {
@@ -148,7 +150,7 @@ func TestExtractCellGrayPlaneMatchesCopy(t *testing.T) {
 				if g.Bounds() != want.Bounds() {
 					t.Fatalf("%s (%d,%d): 範囲 %v（%v のはず）", name, r, c, g.Bounds(), want.Bounds())
 				}
-				wg := ConvertGray(want)
+				wg := imaging.ConvertGray(want)
 				for i := range wg.Pix {
 					if wg.Pix[i] != g.Pix[i] {
 						t.Fatalf("%s (%d,%d): 輝度が違う", name, r, c)
@@ -157,7 +159,7 @@ func TestExtractCellGrayPlaneMatchesCopy(t *testing.T) {
 				if a, b := imaging.MedianBrightnessRect(want, want.Bounds()), imaging.MedianBrightnessRect(g, g.Bounds()); a != b {
 					t.Fatalf("%s (%d,%d): 中央値 %d 対 %d", name, r, c, a, b)
 				}
-				for _, pair := range [][2]image.Image{{want, g}, {Rotate180(want), Rotate180(g)}} {
+				for _, pair := range [][2]image.Image{{want, g}, {imaging.Rotate180(want), imaging.Rotate180(g)}} {
 					for k, f := range []func(image.Image) []float64{CellToInput, CellToInputFull} {
 						x, y := f(pair[0]), f(pair[1])
 						for i := range x {
@@ -189,19 +191,17 @@ func TestRecognizeMatchesSeparate(t *testing.T) {
 	type res struct{ cells, diff int }
 	rs := testutil.MapSavedBoards(dir, entries, func(e testutil.HistoryEntry, img image.Image) res {
 		b := e.Bounds
-		br := BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2)
-		r, _ := Recognize(img, WithPredictor(kn), WithRegion(br))
-		if r == nil {
-			return res{}
-		}
-		bc := BoardColor(img, br)
+		br := region.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2)
+		// 81マスを読む本体（`Recognize` の `WithRegion` と同じ経路）
+		_, cells, _, emptyMax := RecognizeBoardDetail(img, br, kn)
+		bc := region.BoardColor(img, br)
 		var out res
-		for _, cd := range r.Debug.Cells {
+		for _, cd := range cells {
 			cell := br.ExtractCell(img, cd.Row, cd.Col)
-			cat, over, class, conf := classifyCellSeparate(cell, bc, r.Debug.EmptyCover, kn)
+			cat, over, class, conf := classifyCellSeparate(cell, bc, emptyMax, kn)
 			out.cells++
 			if cd.Category != cat || (cd.PieceBy == "match") != over ||
-				(cat != CellEmpty && (cd.Class != class || math.Float64bits(cd.Confidence) != math.Float64bits(conf))) {
+				(cat != classify.CellEmpty && (cd.Class != class || math.Float64bits(cd.Confidence) != math.Float64bits(conf))) {
 				out.diff++
 			}
 		}

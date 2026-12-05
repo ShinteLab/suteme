@@ -1,4 +1,4 @@
-package suteme
+package recognize
 
 import (
 	"encoding/json"

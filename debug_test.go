@@ -14,7 +14,7 @@ func TestRecognizeDebug(t *testing.T) {
 		{Row: 2, Col: 3, Gote: true},
 		{Row: 6, Col: 5},
 	})
-	p := &stubPredictor{class: LabelToClass("K")}
+	p := &testutil.StubPredictor{Class: LabelToClass("K")}
 
 	r, err := Recognize(img, WithPredictor(p))
 	if err != nil {
@@ -66,7 +66,7 @@ func TestRecognizeDebug(t *testing.T) {
 	}
 
 	// 推論器の素性。WithPredictor で直接渡した場合は型名だけ
-	if !strings.Contains(d.Predictor.Kind, "stubPredictor") {
+	if !strings.Contains(d.Predictor.Kind, "StubPredictor") {
 		t.Errorf("Predictor.Kind = %q", d.Predictor.Kind)
 	}
 	if !strings.Contains(d.String(), "region=") {
@@ -83,7 +83,7 @@ func TestRecognizeDebugRegionFromOption(t *testing.T) {
 	img := testutil.MakeBoardImage(nil)
 	size := testutil.Cell * 9
 
-	r, err := Recognize(img, WithPredictor(&stubPredictor{}), WithRect(0, 0, size, size))
+	r, err := Recognize(img, WithPredictor(&testutil.StubPredictor{}), WithRect(0, 0, size, size))
 	if err != nil {
 		t.Fatalf("Recognize: %v", err)
 	}
@@ -92,26 +92,6 @@ func TestRecognizeDebugRegionFromOption(t *testing.T) {
 	}
 	if got := r.Debug.Region; got.Dx() != size || got.Dy() != size {
 		t.Errorf("Region = %v", got)
-	}
-}
-
-// k-NN は読み込み元とサンプル数を返す（どのデータで認識したかの切り分け用）。
-func TestKNNDebug(t *testing.T) {
-	kn := NewKNN([]TrainingSample{{Input: make([]float64, inputSize), Label: 0}})
-	if kn == nil {
-		t.Fatal("NewKNN = nil")
-	}
-	kn.source = "training_data_v3.json"
-
-	d := kn.Debug()
-	if d.Kind != "knn" || d.Source != "training_data_v3.json" {
-		t.Errorf("Debug = %+v", d)
-	}
-	if !strings.Contains(d.Detail, "samples=1") {
-		t.Errorf("Detail = %q", d.Detail)
-	}
-	if !strings.Contains(d.String(), "knn(") {
-		t.Errorf("String = %q", d.String())
 	}
 }
 

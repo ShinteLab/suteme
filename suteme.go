@@ -8,58 +8,15 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/ShinteLab/suteme/internal/recognize"
+
 	"github.com/ShinteLab/suteme/internal/detect"
 
 	"github.com/ShinteLab/core/sfen"
 )
 
-// 既定の認識器ファイル名（training パッケージが書き出すものと同じ）。
-//
-// **入力ベクトルの作り方（CellToInput / gradientVector / ResizeGray）を変えたら版を上げること。**
-// MergeSamples は入力の内容でマージするので、表現の違うサンプルを同じファイルに
-// 混ぜると古いものが消えずに残り続ける。
-// v10: 駒の入力を外接矩形ではなくマスの中央の固定範囲から作るようにした（CellToInput 参照。
-//
-//	ファイルの中の版は 6）
-//
-// v9: 入力を 24x24 の輝度から勾配方向の特徴に替えた（feature.go。駒も空も別物になる。
-//
-//	ファイルの中の版 `trainingDataVersion` も 4 → 5 に上げ、v8 以前を読めなくしてある）
-//
-// v8: 空マス（ClassEmpty）の入力をマス全体で作るようにした（CellToInputFull 参照。
-//
-//	外接矩形は駒にしか定義できず、空マスでは木目を囲んだでたらめな矩形になる。
-//	駒サンプルの表現は v7 と同じ）
-//
-// v7: 盤面座標を `SnapToGrid` で格子線へ寄せてから切り出すようにした
-//
-//	（学習データも検出も同じ一点で切り出す。全マスの入力が変わる）
-//
-// v6: ExtractCell の余白を盤の外枠でクリップした（外周 32 マスの切り出しが変わる）
-// v5: 駒の外接矩形に切り揃えてから 24x24 に落とすようにした（CellToInput 参照）
-// v4: 入力ベクトルを float32 の精度へ丸め、ファイルもバイナリにした
-//
-//	（JSON は float64 1 個が 20 文字前後になり 186MB / 読み込み 1.8s だった）
-//
-// v3: リサイズを最近傍法から面積平均に変更（v2 は標準化・回転正規化・空クラス対応）
-const (
-	DefaultDataFile  = "training_data_v10.bin"
-	DefaultModelFile = "model_v10.json"
-)
-
-// LegacyDataFiles は既定のファイルが無いときに読みにいく旧版の学習データ。
-//
-// **v9 以前は入れない。** 入力ベクトルが別物なので、混ぜると
-// `MergeSamples` が畳めず、推論時の入力と一致しない古いサンプルが残り続ける。
-// 学習データは `data/history.json` の画像と正解 SFEN から作り直せるので、
-// 履歴タブで全件を選んで学習し直せば v10 のファイルができる。
-var LegacyDataFiles []string
-
 // ErrBoardNotFound は画像から盤面領域を特定できなかったことを表す
 var ErrBoardNotFound = errors.New("盤面を検出できませんでした")
-
-// ErrNoPredictor は駒種推論器（k-NN / NN）が用意できなかったことを表す
-var ErrNoPredictor = errors.New("駒種推論器がありません")
 
 var (
 	predictorMu sync.RWMutex
@@ -72,31 +29,6 @@ func SetPredictor(p Predictor) {
 	predictorMu.Lock()
 	defer predictorMu.Unlock()
 	predictor = p
-}
-
-// LoadPredictor は dir から駒種推論器を読み込む。
-// 学習データ（DefaultDataFile、無ければ LegacyDataFiles）があれば k-NN を
-// 優先する（学習処理が要らず、サンプルを足した瞬間に反映されるため）。
-// 無ければ DefaultModelFile の gobrain モデルを使う。
-func LoadPredictor(dir string) (Predictor, error) {
-	for _, name := range append([]string{DefaultDataFile}, LegacyDataFiles...) {
-		dataPath := filepath.Join(dir, name)
-		data, err := LoadTrainingData(dataPath)
-		if err != nil {
-			continue
-		}
-		if kn := NewKNN(data.Samples); kn != nil {
-			kn.source = dataPath
-			return kn, nil
-		}
-	}
-	modelPath := filepath.Join(dir, DefaultModelFile)
-	if m, err := LoadModel(modelPath); err == nil {
-		m.source = modelPath
-		return m, nil
-	}
-	return nil, fmt.Errorf("%w: %s に %s / %s がありません",
-		ErrNoPredictor, dir, DefaultDataFile, DefaultModelFile)
 }
 
 // defaultPredictor は既定の推論器を返す。
@@ -190,7 +122,7 @@ func Recognize(img image.Image, opts ...Option) (*Result, error) {
 		return nil, fmt.Errorf("%w（信頼度 %.0f%%）", ErrBoardNotFound, conf*100)
 	}
 
-	board, cells, bc, emptyMax := recognizeBoardDetail(img, br, p)
+	board, cells, bc, emptyMax := recognize.RecognizeBoardDetail(img, br, p)
 	info := sfen.Inspect(board, cfg.checks)
 	r := newResult(board, conf, info, cfg)
 	r.Debug = &Debug{
@@ -200,7 +132,7 @@ func Recognize(img image.Image, opts ...Option) (*Result, error) {
 		Confidence:   conf,
 		BoardColor:   bc,
 		EmptyCover:   emptyMax,
-		Predictor:    predictorDebug(p),
+		Predictor:    recognize.DescribePredictor(p),
 		Cells:        cells,
 	}
 

@@ -1,10 +1,12 @@
-package suteme
+package recognize
 
 import (
 	"image"
 	"image/color"
 	"math"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/imaging"
 )
 
 // woodCell は木目の縞が数本入った空マスを作る。
@@ -39,7 +41,7 @@ func inputDist(x, y []float64) float64 {
 	for i := range x {
 		d += (x[i] - y[i]) * (x[i] - y[i])
 	}
-	return d / emptyDistNorm
+	return d / EmptyDistNorm
 }
 
 // 縁に数 px のかけらが出入りしただけの同じ空マスは、空サンプルと一致すること。
@@ -57,7 +59,7 @@ func TestEmptyMatchIgnoresFragments(t *testing.T) {
 		t.Errorf("class = %d, want ClassEmpty（縁に数px 増えただけの同じ空マス）", class)
 	}
 	// 分類器が後手と誤って 180 度回して渡してきても拾えること（空に向きは無い）
-	if class, _ := kn.Predict(Rotate180(b)); class != ClassEmpty {
+	if class, _ := kn.Predict(imaging.Rotate180(b)); class != ClassEmpty {
 		t.Error("180度回した空マスが ClassEmpty にならない")
 	}
 }

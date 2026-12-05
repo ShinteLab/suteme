@@ -1,4 +1,4 @@
-package suteme
+package recognize
 
 import (
 	"image"
@@ -29,11 +29,11 @@ import (
 // 駒サンプルとの照合が十分近ければ覆す（`overturnEmpty`）。以前は「向きが決まらない」
 // として覆さなかったが、向きは回転照合で決められる。
 func RecognizeBoard(img image.Image, br *region.BoardRegion, m Predictor) string {
-	board, _, _, _ := recognizeBoardDetail(img, br, m)
+	board, _, _, _ := RecognizeBoardDetail(img, br, m)
 	return board
 }
 
-// recognizeBoardDetail は RecognizeBoard の本体で、盤面文字列に加えて
+// RecognizeBoardDetail は RecognizeBoard の本体で、盤面文字列に加えて
 // マスごとの認識過程（Result.Debug 用）と盤の地色を返す。
 //
 // **81マスは互いに独立なので並列に読む**（`recognizeCells`）。中継の指し手を
@@ -41,7 +41,7 @@ func RecognizeBoard(img image.Image, br *region.BoardRegion, m Predictor) string
 // k-NN は全件走査なので学習データが増えるほどここが伸びる。
 // **結果はマスごとに決まった場所へ書く**ので、並びも答えも逐次版と同じ
 // （並列にした痕跡が出力に出ないのが正しい）。
-func recognizeBoardDetail(img image.Image, br *region.BoardRegion, m Predictor) (string, []CellDebug, uint8, float64) {
+func RecognizeBoardDetail(img image.Image, br *region.BoardRegion, m Predictor) (string, []CellDebug, uint8, float64) {
 	// 各マスの SFEN 表記("" は空マス)を組み立て、盤面文字列化(空マスの
 	// ランレングス圧縮・段区切り)は core/sfen に委譲する。
 	var grid [9][9]string

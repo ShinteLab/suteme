@@ -1,12 +1,5 @@
 package suteme
 
-import (
-	"fmt"
-	"io"
-
-	"github.com/ShinteLab/suteme/internal/fileio"
-)
-
 // 認識器を**ファイル以外から**渡すための口。
 //
 // **suteme はライブラリで、配布物はアプリのバイナリ。** 既定の探索
@@ -37,51 +30,3 @@ import (
 // **name は観測用のラベル**（`Debug` の "<- ここ" に出る。`Result.Debug`）。
 // 埋め込むと元のファイル名が残らないので、**どの版を焼き込んだのかを
 // 名乗らせる**ための引数。空文字でもよい。
-
-// PredictorFrom は駒種推論器を io.Reader から作る。
-//
-// **中身を見て形式を決める**（学習データなら k-NN、JSON なら gobrain の NN）ので、
-// 埋め込む側はどちらを焼き込んでも同じ呼び出しで済む。
-// **旧 JSON 形式の学習データはここでは読めない**（NN モデルと区別が付かないため）。
-// 旧形式は読まない方針なので実害は無い（`LegacyDataFiles` は空）。
-func PredictorFrom(r io.Reader, name string) (Predictor, error) {
-	br := fileio.AsPeeker(r)
-	head, err := br.Peek(1)
-	if err != nil {
-		return nil, fmt.Errorf("認識器のデータが読めません: %w", err)
-	}
-	if head[0] == '{' {
-		m, err := ReadModel(br)
-		if err != nil {
-			return nil, err
-		}
-		m.source = name
-		return m, nil
-	}
-	data, err := readTrainingData(br)
-	if err != nil {
-		return nil, err
-	}
-	kn := NewKNN(data.Samples)
-	if kn == nil {
-		return nil, fmt.Errorf("学習データが空です")
-	}
-	kn.source = name
-	return kn, nil
-}
-
-// OrientMatcherFrom は向きの回転照合器を io.Reader から作る
-// （`SetOrientMatcher` に渡す）。**要るのは NN を推論器にする構成だけ**で、
-// k-NN は自分で照合できる（orient.go）。
-func OrientMatcherFrom(r io.Reader, name string) (OrientationMatcher, error) {
-	data, err := ReadTrainingData(r)
-	if err != nil {
-		return nil, err
-	}
-	kn := NewKNN(data.Samples)
-	if kn == nil {
-		return nil, fmt.Errorf("向き照合データが空です")
-	}
-	kn.source = name
-	return kn, nil
-}

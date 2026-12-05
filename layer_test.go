@@ -24,16 +24,6 @@ import (
 // AGENTS.md の表と食い違わせないこと。internal パッケージの窓口 `<pkg>_api.go` は公開 API の層に数える。
 var fileLayers = map[string]string{
 
-	"predictor.go":    layerRecog,
-	"label.go":        layerRecog,
-	"trainingdata.go": layerRecog,
-	"feature.go":      layerRecog,
-	"knn.go":          layerRecog,
-	"model.go":        layerRecog,
-	"boardorient.go":  layerRecog,
-	"recognize.go":    layerRecog,
-	"orient.go":       layerRecog,
-
 	"suteme.go":  layerAPI,
 	"option.go":  layerAPI,
 	"result.go":  layerAPI,

@@ -1,6 +1,8 @@
-package suteme
+package recognize
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -94,4 +96,20 @@ func defaultOrientMatcher() OrientationMatcher {
 	orientMu.RLock()
 	defer orientMu.RUnlock()
 	return orientVal
+}
+
+// OrientMatcherFrom は向きの回転照合器を io.Reader から作る
+// （`SetOrientMatcher` に渡す）。**要るのは NN を推論器にする構成だけ**で、
+// k-NN は自分で照合できる（orient.go）。
+func OrientMatcherFrom(r io.Reader, name string) (OrientationMatcher, error) {
+	data, err := ReadTrainingData(r)
+	if err != nil {
+		return nil, err
+	}
+	kn := NewKNN(data.Samples)
+	if kn == nil {
+		return nil, fmt.Errorf("向き照合データが空です")
+	}
+	kn.source = name
+	return kn, nil
 }

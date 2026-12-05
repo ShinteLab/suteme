@@ -22,7 +22,7 @@ import (
 // 書き出すのは全マスで、分類器が空と言ったマスにだけ照合の距離を付ける:
 //
 //	cover / emptymax   被覆率と、その盤の空判定の境目（`Debug.EmptyCover`）
-//	dup / ddown        駒サンプルへの最近傍（そのまま / 180度回した版。emptyDistNorm で正規化）
+//	dup / ddown        駒サンプルへの最近傍（そのまま / 180度回した版。EmptyDistNorm で正規化）
 //	dempty             空サンプルへの最近傍（打ち切らない。同上）
 //	pclass / pconf     近いほうの向きに揃えて `Predict` した駒種と確信度
 //	                   （空サンプルと一致すれば ClassEmpty が返る）

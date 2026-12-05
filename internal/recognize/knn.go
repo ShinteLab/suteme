@@ -1,4 +1,4 @@
-package suteme
+package recognize
 
 import (
 	"fmt"
@@ -96,7 +96,7 @@ func (kn *KNN) Debug() PredictorDebug {
 	}
 }
 
-// emptyMatchMax は空マスと判定する空サンプルへの最近傍距離の上限（emptyDistNorm で正規化後）。
+// emptyMatchMax は空マスと判定する空サンプルへの最近傍距離の上限（EmptyDistNorm で正規化後）。
 //
 // **空は「空サンプルに十分近く、かつ駒サンプルより近い」ときだけ空**（`matchesEmpty`）。
 // 上限を外して距離の比較だけにしてはいけない。模様の無い空マスは勾配がほとんど無く、
@@ -108,13 +108,13 @@ func (kn *KNN) Debug() PredictorDebug {
 // 99% が 0.068 以上。上限ごとの成績は `overturnEmpty` の表（0.06 と 0.07 の間が崖）。
 const emptyMatchMax = 0.05
 
-// emptyDistNorm は距離の正規化係数（2 * 次元数）。入力ベクトルは 2 乗和が
+// EmptyDistNorm は距離の正規化係数（2 * 次元数）。入力ベクトルは 2 乗和が
 // 次元数になるよう揃えてあるので、これで割ると 0（一致）〜1（直交）の値になる
-const emptyDistNorm = 2 * inputSize
+const EmptyDistNorm = 2 * inputSize
 
 // emptyDistCap は空サンプルへの距離を測るときの打ち切り上限（2 乗距離）。
 // 要るのは「emptyMatchMax より近いか」だけなので、最初からこの値を上限にしてよい。
-const emptyDistCap = emptyMatchMax * emptyDistNorm
+const emptyDistCap = emptyMatchMax * EmptyDistNorm
 
 // dist2 は 2乗距離を返す。limit 以上になった時点で打ち切り、false を返す。
 //
@@ -203,6 +203,12 @@ func (kn *KNN) nearestEmpty(full [2][]float64, limit float64) float64 {
 		}
 	}
 	return best
+}
+
+// NearestEmpty は空サンプルへの最近傍の 2 乗距離を上限なしで返す（`nearestEmpty`）。
+// 調べ物（`TestEmptiedPiecesRead` の距離の表示）のための口で、認識には使わない。
+func NearestEmpty(kn *KNN, full [2][]float64) float64 {
+	return kn.nearestEmpty(full, math.Inf(1))
 }
 
 // emptyVsPiece は「空サンプルのほうが近い」とみなす倍率。空サンプルへの最近傍が、

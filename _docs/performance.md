@@ -195,8 +195,8 @@ gobrain の `FeedForward.Update` は内部の配列を書き換えるので `*Mo
   全件で 90%。先に試した向きの 1 位・2 位（`scanTwo`）が分かれば、もう一方は**それより近いサンプルが
   あるか**だけ見ればよく（`nearerThan`）、ほとんどを数十次元で打ち切れる。先に試す向きは分類器の判定。
   **答えは先に試す向きに依らない**（同じ距離なら先手、も同じ）。結果は `cellClass` に載せて運び、
-  `recognizeBoardDetail` は `Predict` を呼び直さない
-- **マスの切り出しが読む輝度を先に作る**（`recognizeBoardDetail` の `WithGrayPlane`）。`ExtractCell` は
+  `RecognizeBoardDetail` は `Predict` を呼び直さない
+- **マスの切り出しが読む輝度を先に作る**（`RecognizeBoardDetail` の `WithGrayPlane`）。`ExtractCell` は
   輝度を先に作ってある画像からは `*image.Gray` を返し、`ResizeGray` / `MedianBrightnessRect` /
   `ConvertGray` / `Rotate180` はグレースケールなら `Pix` を直接読む。**値は RGBA へ写してから輝度に
   直したものと同じ**（`RGBAGray`）なので、入力ベクトルも変わらない
