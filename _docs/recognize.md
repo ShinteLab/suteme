@@ -113,7 +113,7 @@ v5 / v6 / v7 / v8 は該当しない。**v7 は帯データ（`strip_data_v1.bin
 $env:SUTEME_REBUILD=1; go test -run TestRebuildStripData -timeout 10m -v ./training
 ```
 
-## 駒種認識 NN（`recognize.go` + `training/`）
+## 駒種認識 NN（`model.go` + `training/`）
 
 gobrain の FeedForward NN を使用:
 
@@ -460,7 +460,7 @@ k-NN は全件走査なので、サンプルが増えるとここも比例して
 
 回転照合は**学習データに依存する**ので `classify.go` には置かない
 （`classify.go` は画像処理のみ・学習不要という分担を保つ）。置き場所は
-`recognize.go`＝推論器を持っている層。
+`boardorient.go`＝推論器を受け取って空/先手/後手を決める層。
 
 ### 照合できない推論器のための穴埋め（`orient_data_v3.bin`）
 
