@@ -1,10 +1,10 @@
 package suteme
 
 import (
-	"github.com/ShinteLab/suteme/internal/recognize"
 	"strings"
 	"testing"
 
+	"github.com/ShinteLab/suteme/internal/recognize"
 	"github.com/ShinteLab/suteme/internal/testutil"
 )
 

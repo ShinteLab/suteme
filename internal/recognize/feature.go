@@ -5,10 +5,8 @@ import (
 	"math"
 
 	"github.com/ShinteLab/suteme/internal/classify"
-
-	"github.com/ShinteLab/suteme/internal/imaging"
-
 	"github.com/ShinteLab/suteme/internal/fileio"
+	"github.com/ShinteLab/suteme/internal/imaging"
 )
 
 // 入力ベクトルは勾配方向の特徴（v9）。マス画像を gradientSize 四方に落とし、

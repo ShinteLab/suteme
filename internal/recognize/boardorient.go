@@ -5,10 +5,8 @@ import (
 	"math"
 
 	"github.com/ShinteLab/suteme/internal/classify"
-
-	"github.com/ShinteLab/suteme/internal/region"
-
 	"github.com/ShinteLab/suteme/internal/imaging"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // BoardOrient は盤ごとの空判定の境目（`BoardEmptyCover`）を持つ。

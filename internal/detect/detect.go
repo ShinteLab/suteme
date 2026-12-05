@@ -8,9 +8,8 @@ import (
 	"math"
 	"sort"
 
-	"github.com/ShinteLab/suteme/internal/region"
-
 	"github.com/ShinteLab/suteme/internal/imaging"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // boardAspect は将棋盤のマスの縦横比（高さ / 幅）。

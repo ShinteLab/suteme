@@ -5,9 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ShinteLab/suteme/internal/testutil"
-
 	"github.com/ShinteLab/core/sfen"
+	"github.com/ShinteLab/suteme/internal/testutil"
 )
 
 // 空の盤面（駒が1枚も無い）は玉が両方いないので CheckKing に引っかかる。

@@ -13,9 +13,8 @@ import (
 	"os"
 	"sort"
 
-	"github.com/goml/gobrain"
-
 	"github.com/ShinteLab/suteme/internal/recognize"
+	"github.com/goml/gobrain"
 )
 
 // Train は学習データから gobrain FeedForward モデルを訓練する

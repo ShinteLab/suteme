@@ -5,9 +5,8 @@ import (
 	"image/color"
 	"testing"
 
-	"github.com/ShinteLab/suteme/internal/region"
-
 	"github.com/ShinteLab/suteme/internal/imaging"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // 盤ごとの空/駒の境目（BoardEmptyCover の中身）。

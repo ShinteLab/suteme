@@ -9,11 +9,9 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/ShinteLab/suteme/internal/region"
-
-	"github.com/ShinteLab/suteme/internal/testutil"
-
 	"github.com/ShinteLab/suteme/internal/imaging"
+	"github.com/ShinteLab/suteme/internal/region"
+	"github.com/ShinteLab/suteme/internal/testutil"
 )
 
 // 盤面検出を速くした部分（grayplane.go ほか）が、**総当たりの旧実装と同じ答えを返す**こと。
