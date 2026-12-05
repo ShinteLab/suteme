@@ -3,6 +3,8 @@ package suteme
 import (
 	"image"
 	"math"
+
+	"github.com/ShinteLab/suteme/internal/imaging"
 )
 
 // gridSnapWindow は境界線を探す範囲（マス間隔に対する割合）。
@@ -159,7 +161,7 @@ func axisProjection(img image.Image, r image.Rectangle, vertical bool) ([]float6
 	}
 	// **要る軸だけ計算する。** ここは縦線か横線のどちらか一方しか使わないのに
 	// 両方求めていた（`lineProjectionsAxes`）
-	row, col := lineProjectionsAxes(BoxBlur(rgbaGray(img, r), 2), !vertical, vertical)
+	row, col := lineProjectionsAxes(imaging.BoxBlur(imaging.RGBAGray(img, r), 2), !vertical, vertical)
 	if vertical {
 		return col, r.Min.X, true
 	}

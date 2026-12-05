@@ -6,12 +6,16 @@ import (
 	"math/rand"
 	"path/filepath"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/imaging"
+
+	"github.com/ShinteLab/suteme/internal/fileio"
 )
 
 // 認識の速い経路が、素直に書いた経路と同じ答えを返すこと（「認識の速さ」の節）。
 //
 //   - 向きと駒種を 1 回の走査にまとめる（`KNN.matchPiece`）
-//   - マスの輝度を盤ごとに先に作る（`recognizeBoardDetail` の `withGrayPlane`）
+//   - マスの輝度を盤ごとに先に作る（`recognizeBoardDetail` の `WithGrayPlane`）
 //
 // どちらも計算の中身は変えていないので、盤面・向き・駒種・確信度（ビット単位）が一致する。
 
@@ -54,7 +58,7 @@ func randomKNN(t *testing.T, img image.Image, br *BoardRegion, rng *rand.Rand) *
 				for k := 0; k < 3; k++ {
 					v := make([]float64, len(in))
 					for i := range v {
-						v[i] = quantize(in[i] + rng.NormFloat64()*0.3*float64(k))
+						v[i] = fileio.Quantize(in[i] + rng.NormFloat64()*0.3*float64(k))
 					}
 					samples = append(samples, TrainingSample{Input: v, Label: rng.Intn(numClasses)})
 				}
@@ -128,7 +132,7 @@ func TestMatchPieceTieIsUp(t *testing.T) {
 func TestExtractCellGrayPlaneMatchesCopy(t *testing.T) {
 	for name, img := range testImages(t) {
 		br := BoardRegionFromRect(0, 0, testCell*9, testCell*9)
-		planed := withGrayPlane(img, br.Bounds)
+		planed := imaging.WithGrayPlane(img, br.Bounds)
 		for r := 0; r < 9; r++ {
 			for c := 0; c < 9; c++ {
 				want := br.ExtractCell(img, r, c)
@@ -146,7 +150,7 @@ func TestExtractCellGrayPlaneMatchesCopy(t *testing.T) {
 						t.Fatalf("%s (%d,%d): 輝度が違う", name, r, c)
 					}
 				}
-				if a, b := medianBrightnessRect(want, want.Bounds()), medianBrightnessRect(g, g.Bounds()); a != b {
+				if a, b := imaging.MedianBrightnessRect(want, want.Bounds()), imaging.MedianBrightnessRect(g, g.Bounds()); a != b {
 					t.Fatalf("%s (%d,%d): 中央値 %d 対 %d", name, r, c, a, b)
 				}
 				for _, pair := range [][2]image.Image{{want, g}, {Rotate180(want), Rotate180(g)}} {

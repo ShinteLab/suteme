@@ -3,6 +3,8 @@ package suteme
 import (
 	"image"
 	"math"
+
+	"github.com/ShinteLab/suteme/internal/imaging"
 )
 
 // BoardOrient は盤ごとの空判定の境目（`BoardEmptyCover`）を持つ。
@@ -105,7 +107,7 @@ func classifyCellInfo(cell image.Image, boardColor uint8, emptyMax float64, m Pr
 	}
 	// k-NN なら向きと駒種を一度に求める（`KNN.matchPiece`。答えは下の経路 + `Predict` と同じ）
 	if kn, isKNN := m.(*KNN); isKNN && kn != nil && len(kn.pieces) > 0 {
-		rot := Rotate180(cell)
+		rot := imaging.Rotate180(cell)
 		down, top := kn.matchPiece(cell, rot, cat == CellPieceDown)
 		return res.matched(kn, cell, rot, down, top)
 	}
@@ -119,7 +121,7 @@ func classifyCellInfo(cell image.Image, boardColor uint8, emptyMax float64, m Pr
 		}
 	}
 	up := om.PieceDistance(cell)
-	down := om.PieceDistance(Rotate180(cell))
+	down := om.PieceDistance(imaging.Rotate180(cell))
 	if math.IsInf(up, 1) && math.IsInf(down, 1) {
 		return res
 	}
@@ -213,7 +215,7 @@ func overturnEmpty(cell image.Image, res cellClass, emptyMax float64, m Predicto
 	if len(kn.pieces) == 0 {
 		return res
 	}
-	rot := Rotate180(cell)
+	rot := imaging.Rotate180(cell)
 	down, top := kn.matchPiece(cell, rot, false)
 	if top.d1/emptyDistNorm > overturnPieceMax {
 		return res

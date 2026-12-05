@@ -5,6 +5,8 @@ import (
 	"image/color"
 	"math"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/imaging"
 )
 
 const (
@@ -87,10 +89,10 @@ func TestSegmentSpansFindsBoardWidth(t *testing.T) {
 	}
 }
 
-// 縦線は transposeGray で同じ処理に通す
+// 縦線は TransposeGray で同じ処理に通す
 func TestSegmentSpansFindsBoardHeight(t *testing.T) {
 	img := makeSceneImage()
-	spans := segmentSpans(transposeGray(BoxBlur(img, 2)), segMaxCandidates)
+	spans := segmentSpans(imaging.TransposeGray(BoxBlur(img, 2)), segMaxCandidates)
 	want1, want2 := sceneY, sceneY+sceneCellH*9
 	found := false
 	for i, s := range spans {

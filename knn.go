@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"image"
 	"math"
+
+	"github.com/ShinteLab/suteme/internal/imaging"
 )
 
 // KNN は近傍法による駒種認識器
@@ -238,7 +240,7 @@ func (kn *KNN) Predict(cell image.Image) (int, float64) {
 		}
 	}
 
-	if e, ok := kn.matchesEmpty(cell, Rotate180(cell), top.d1); ok {
+	if e, ok := kn.matchesEmpty(cell, imaging.Rotate180(cell), top.d1); ok {
 		return ClassEmpty, confFromDist(top.d1, e)
 	}
 	if top.l1 < 0 {

@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/fileio"
 )
 
 func sampleData(n int) *TrainingData {
@@ -16,7 +18,7 @@ func sampleData(n int) *TrainingData {
 	for i := range d.Samples {
 		in := make([]float64, InputSize)
 		for j := range in {
-			in[j] = quantize(rng.NormFloat64() * 3)
+			in[j] = fileio.Quantize(rng.NormFloat64() * 3)
 		}
 		d.Samples[i] = TrainingSample{Input: in, Label: i % NumClasses}
 	}
@@ -113,7 +115,7 @@ func TestLoadTrainingDataAcceptsLegacyJSON(t *testing.T) {
 	if len(got.Samples) != 3 {
 		t.Fatalf("samples = %d, want 3", len(got.Samples))
 	}
-	if got.Samples[0].Input[0] != quantize(0.1234567890123456) {
+	if got.Samples[0].Input[0] != fileio.Quantize(0.1234567890123456) {
 		t.Errorf("JSON から読んだ値が float32 に丸まっていない: %v", got.Samples[0].Input[0])
 	}
 	if got.Samples[2].Label != want.Samples[2].Label {

@@ -1,4 +1,4 @@
-package suteme
+package imaging
 
 import (
 	"image"
@@ -22,8 +22,8 @@ func ConvertGray(src image.Image) *image.Gray {
 	return gray
 }
 
-// grayValue は色を ITU-R BT.601 の輝度に変換する
-func grayValue(c color.Color) uint8 {
+// GrayValue は色を ITU-R BT.601 の輝度に変換する
+func GrayValue(c color.Color) uint8 {
 	r, g, b, _ := c.RGBA()
 	return uint8((19595*r + 38470*g + 7471*b + 1<<15) >> 24)
 }
@@ -68,12 +68,12 @@ func BoxBlur(src *image.Gray, radius int) *image.Gray {
 		out := rowSum[y*w : (y+1)*w]
 		sum := int32(0)
 		for dx := -radius; dx <= radius; dx++ {
-			sum += int32(pix[clampIndex(dx, w)])
+			sum += int32(pix[ClampIndex(dx, w)])
 		}
 		out[0] = sum
 		for x := 1; x < w; x++ {
-			sum -= int32(pix[clampIndex(x-radius-1, w)])
-			sum += int32(pix[clampIndex(x+radius, w)])
+			sum -= int32(pix[ClampIndex(x-radius-1, w)])
+			sum += int32(pix[ClampIndex(x+radius, w)])
 			out[x] = sum
 		}
 	}
@@ -83,7 +83,7 @@ func BoxBlur(src *image.Gray, radius int) *image.Gray {
 	// 列ごとの窓和を 1 行ずつずらすだけなので、足す値も結果も列ごとに進めた場合と同じ
 	colSum := make([]int32, w)
 	for dy := -radius; dy <= radius; dy++ {
-		r := rowSum[clampIndex(dy, h)*w : clampIndex(dy, h)*w+w]
+		r := rowSum[ClampIndex(dy, h)*w : ClampIndex(dy, h)*w+w]
 		for x, v := range r {
 			colSum[x] += v
 		}
@@ -91,8 +91,8 @@ func BoxBlur(src *image.Gray, radius int) *image.Gray {
 	d := int32(div)
 	for y := 0; y < h; y++ {
 		if y > 0 {
-			sub := rowSum[clampIndex(y-radius-1, h)*w:][:w]
-			add := rowSum[clampIndex(y+radius, h)*w:][:w]
+			sub := rowSum[ClampIndex(y-radius-1, h)*w:][:w]
+			add := rowSum[ClampIndex(y+radius, h)*w:][:w]
 			for x := range colSum {
 				colSum[x] += add[x] - sub[x]
 			}
@@ -105,8 +105,8 @@ func BoxBlur(src *image.Gray, radius int) *image.Gray {
 	return dst
 }
 
-// clampIndex は添字を [0, n) に丸める（画像の端は最も近い画素で埋める）
-func clampIndex(i, n int) int {
+// ClampIndex は添字を [0, n) に丸める（画像の端は最も近い画素で埋める）
+func ClampIndex(i, n int) int {
 	if i < 0 {
 		return 0
 	}
@@ -142,9 +142,9 @@ func Rotate180(src image.Image) image.Image {
 	return dst
 }
 
-// transposeGray は縦横を入れ替えたグレースケール画像を返す。
+// TransposeGray は縦横を入れ替えたグレースケール画像を返す。
 // 横線を探す処理（segment.go）をそのまま縦線に使うためのもの
-func transposeGray(src *image.Gray) *image.Gray {
+func TransposeGray(src *image.Gray) *image.Gray {
 	b := src.Bounds()
 	dst := image.NewGray(image.Rect(0, 0, b.Dy(), b.Dx()))
 	for y := b.Min.Y; y < b.Max.Y; y++ {
@@ -182,14 +182,14 @@ func Sobel(src *image.Gray) *image.Gray {
 	return dst
 }
 
-// resizeGray は画像を指定サイズのグレースケールにリサイズする（面積平均）。
+// ResizeGray は画像を指定サイズのグレースケールにリサイズする（面積平均）。
 //
 // **最近傍法にしてはいけない。** 1マスは 40〜115px あり、これを 24x24 に
 // 落とすので最近傍だと 3〜5px おきの点をつまむ形になる。盤面座標が 1px ずれると
 // つまむ点が総入れ替えになり、576次元ベクトルが別物になってしまう。
 // 実測で、盤面座標を 1px ずらすだけで誤認識マスが 22 → 112（全891マス）に
 // 増えていた。面積平均なら 1px のずれは各画素の重みがわずかに動くだけになる。
-func resizeGray(src image.Image, w, h int) *image.Gray {
+func ResizeGray(src image.Image, w, h int) *image.Gray {
 	srcBounds := src.Bounds()
 	srcW := srcBounds.Dx()
 	srcH := srcBounds.Dy()
@@ -240,7 +240,7 @@ func resizeGray(src image.Image, w, h int) *image.Gray {
 	return dst
 }
 
-func medianBrightnessRect(img image.Image, rect image.Rectangle) uint8 {
+func MedianBrightnessRect(img image.Image, rect image.Rectangle) uint8 {
 	if rect.Empty() {
 		return 0
 	}
@@ -255,7 +255,7 @@ func medianBrightnessRect(img image.Image, rect image.Rectangle) uint8 {
 	} else {
 		for y := rect.Min.Y; y < rect.Max.Y; y++ {
 			for x := rect.Min.X; x < rect.Max.X; x++ {
-				hist[grayValue(img.At(x, y))]++
+				hist[GrayValue(img.At(x, y))]++
 			}
 		}
 	}

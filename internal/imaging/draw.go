@@ -1,4 +1,4 @@
-package suteme
+package imaging
 
 import (
 	"image"

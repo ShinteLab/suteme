@@ -4,6 +4,8 @@ import (
 	"image"
 	"image/color"
 	"testing"
+
+	"github.com/ShinteLab/suteme/internal/imaging"
 )
 
 // makeStripeImage は「9本の縞模様だけ」の画像を作る。
@@ -164,6 +166,6 @@ func TestValidateBoardRejectsOuterFrameOnly(t *testing.T) {
 }
 
 func colProjOf(img image.Image, br *BoardRegion) []float64 {
-	_, col := lineProjections(BoxBlur(rgbaGray(img, br.Bounds), 2))
+	_, col := lineProjections(BoxBlur(imaging.RGBAGray(img, br.Bounds), 2))
 	return col
 }

@@ -3,6 +3,8 @@ package suteme
 import (
 	"image"
 	"sort"
+
+	"github.com/ShinteLab/suteme/internal/imaging"
 )
 
 // 盤領域の絞り込み（線分抽出）
@@ -102,7 +104,7 @@ const segROIMargin = 0.03
 func boardROIs(blurred *image.Gray) []image.Rectangle {
 	b := blurred.Bounds()
 	xs := segmentSpans(blurred, segMaxCandidates)
-	ys := segmentSpans(transposeGray(blurred), segMaxCandidates)
+	ys := segmentSpans(imaging.TransposeGray(blurred), segMaxCandidates)
 
 	rois := make([]image.Rectangle, 0, len(xs)*(len(ys)+2)+2*len(ys))
 	for _, xr := range xs {
@@ -130,7 +132,7 @@ type segSpan struct {
 
 // segmentSpans は横方向の線分の x 範囲をクラスタにして返す（良い順）。
 // あわせて、その線分が並んでいる y の範囲も返す（`segSpan.from/to`）。
-// 縦線に使うときは transposeGray した画像を渡す
+// 縦線に使うときは TransposeGray した画像を渡す
 func segmentSpans(blurred *image.Gray, max int) []segSpan {
 	b := blurred.Bounds()
 	lines := horizontalLines(blurred)

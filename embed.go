@@ -3,6 +3,8 @@ package suteme
 import (
 	"fmt"
 	"io"
+
+	"github.com/ShinteLab/suteme/internal/fileio"
 )
 
 // 認識器を**ファイル以外から**渡すための口。
@@ -43,7 +45,7 @@ import (
 // **旧 JSON 形式の学習データはここでは読めない**（NN モデルと区別が付かないため）。
 // 旧形式は読まない方針なので実害は無い（`LegacyDataFiles` は空）。
 func PredictorFrom(r io.Reader, name string) (Predictor, error) {
-	br := asPeeker(r)
+	br := fileio.AsPeeker(r)
 	head, err := br.Peek(1)
 	if err != nil {
 		return nil, fmt.Errorf("認識器のデータが読めません: %w", err)
