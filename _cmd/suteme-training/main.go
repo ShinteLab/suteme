@@ -119,7 +119,7 @@ func main() {
 		}
 		return
 	}
-	log.Fatal(training.ServeWith(training.ServeOptions{Addr: listen, Base: *base, TrustedProxies: proxies}))
+	log.Fatal(training.ServeWith(training.ServeOptions{Addr: listen, Base: *base, TrustedProxies: proxies, LogDir: logAt}))
 }
 
 // listenAddr は -addr と -port から待ち受けるアドレス（host:port）を作る。

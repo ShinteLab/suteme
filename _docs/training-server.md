@@ -43,6 +43,8 @@ go run ./_cmd/suteme-training/ [-addr localhost:8888 | -port 8888] [-base /st] [
 - 異常終了（panic・fatal error）のスタックトレースは slog を通らないので、同じ場所の `crash.log` に追記する
   （`debug.SetCrashOutput`）
 - **古いファイルは消さない**（要らなければ手で消す）
+- **置き場所は API タブ（「登録リクエストの形式」の下）に出す**（`/api/logdir`。コマンドが `ServeOptions.LogDir` で渡す）。
+  サーバのマシンのパスなので、このマシンからだけ（`adminOnly`）
 - 出力先とレベルを決めるのはこのコマンドだけ。`training` パッケージは `*slog.Logger` を受け取るだけ（`SetLogger`）。
   コマンドは `slog.SetDefault` するので、`log.Printf` や `net/http` の内部のエラーも同じ所へ出る
 
@@ -120,6 +122,7 @@ go run ./_cmd/suteme-training/ [-addr localhost:8888 | -port 8888] [-base /st] [
 | `POST /api/savesession` | 現在のセッション（画像 + SFEN + 盤面座標）を保存。`history_id` があれば**上書き**。入力済みの盤面を上書きするなら `based_on`（画面が読み込んだ盤面）を名乗ること＝名乗らなければ **409**（`checkBasedOn`）|
 | `GET /api/status` | 登録を受け付けられる状態か（**`/api/health` ではない**）|
 | `GET,POST /api/settings` | 外部公開・トークンの設定（ローカル限定）|
+| `GET /api/logdir` | ログファイルの置き場所（`{ dir }`。空ならファイルに書いていない）。API タブに出す（このマシンからだけ）|
 | `GET /api/version` | suteme の版（`suteme.Version()`）と、ビルド情報があればコミット。タブの右端に出す |
 | `POST /api/register` | **外部からの訓練データ登録**（画像 + SFEN + 盤面座標 + 任意の `bounds_by`）→ 未確認として履歴に入る |
 | `POST /api/handcheck` | 「盤面 + 手入力した持ち駒」を駒種ごとに突き合わせる（参考情報） |
@@ -454,6 +457,7 @@ APIタブの「画面をこのマシンの外にも公開する」で切り替�
   - **削除（DELETE）すべて**: 履歴の局面・負例・評価の記録。手で付けた正解は作り直せない
   - **配布用の書き出し**（`/api/export`）: 書き出した学習データは盤の画像を配るのとほぼ同じ
   - **APIタブの設定**（`/api/settings`）: 開くと外の人が自分で公開範囲を広げられる。トークンも見える
+  - **ログの置き場所**（`/api/logdir`）: サーバのマシンのパス。外の人には読めないうえ、ユーザ名などが出る
 - 学習・評価・保存は外からもできる。学習は同時に押されても 1 本ずつ通る（「履歴からの学習」の項）
 - **API 登録（`/api/register` / `/api/status`）は画面の公開とは別の設定**（`External` / `Enabled` / `Token`）に従う。
   画面を開いても登録の口は開かない

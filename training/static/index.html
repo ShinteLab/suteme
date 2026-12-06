@@ -359,6 +359,8 @@ Authorization: Bearer &lt;token&gt;   ※トークンを要求する設定のと
 503  API 登録が無効
 507  履歴が上限（古い局面は消しません）</pre>
   </details>
+
+  <div id="api-log" style="font-size:12px;color:#888;line-height:1.8;margin-top:12px"></div>
 </div>
 
 <div id="tab-history" style="display:none;max-width:var(--page-width);margin:0 auto 20px">
@@ -1659,6 +1661,18 @@ async function loadApiSettings() {
   document.getElementById('api-ui-external').checked = !!s.ui_external;
   showToken(s.token || '');
   refreshApiInfo();
+  refreshLogDir();
+}
+
+// ログファイルの置き場所（サーバのマシンのパス）
+async function refreshLogDir() {
+  const el = document.getElementById('api-log');
+  const res = await fetch('api/logdir');
+  if (!res.ok) { el.textContent = ''; return; }
+  const { dir } = await res.json();
+  el.innerHTML = dir
+    ? 'ログ: <code style="user-select:all">' + escapeHTML(dir) + '</code>'
+    : 'ログ: ファイルには書いていません（標準エラーだけ）';
 }
 
 function showToken(token) {

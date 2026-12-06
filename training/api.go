@@ -140,8 +140,13 @@ func hasValidToken(r *http.Request, token string) bool {
 //   - **削除（DELETE）すべて**: 履歴の局面・負例・評価の記録。手で付けた正解は作り直せない
 //   - **配布用の書き出し**（`/api/export`）: サーバのファイルを書き換え、書き出した学習データは盤の画像を配るのとほぼ同じ
 //   - **API タブの設定**（`/api/settings`）: 開くと、外の人が自分で公開範囲を広げられる。トークンも見える
+//   - **ログの置き場所**（`/api/logdir`）: サーバのマシンのパス。外から見る人には読めないうえ、ユーザ名などが出る
 func adminOnly(r *http.Request) bool {
-	return r.Method == http.MethodDelete || r.URL.Path == "/api/settings" || r.URL.Path == "/api/export"
+	switch r.URL.Path {
+	case "/api/settings", "/api/export", "/api/logdir":
+		return true
+	}
+	return r.Method == http.MethodDelete
 }
 
 // adminOnlyMessage は管理の操作を外から頼まれたときの説明
@@ -271,6 +276,15 @@ func handleSettings(w http.ResponseWriter, r *http.Request) {
 func handleAccess(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]bool{"local": isLocal(r)})
+}
+
+// logDir はログファイルの置き場所（ServeOptions.LogDir）。空ならファイルに書いていない
+var logDir string
+
+// handleLogDir はログファイルの置き場所を返す（API タブに出す。このマシンからだけ。adminOnly）
+func handleLogDir(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"dir": logDir})
 }
 
 // SavedFromLocal は、このマシンから保存した局面の `HistoryEntry.SavedFrom`

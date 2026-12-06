@@ -212,6 +212,9 @@ type ServeOptions struct {
 	// ヘッダ（X-Forwarded-For など）をたどって本当の接続元を割り出す。**ローカルの範囲は広げない**
 	// （proxy.go）。localhost は常に信頼するので書かない（書くとエラー）
 	TrustedProxies []string
+	// LogDir はログファイルの置き場所（絶対パス）。API タブに出すだけで、ログの設定は持たない
+	// （出力先を決めるのは起動する側。親の AGENTS.md）。空ならファイルに書いていない
+	LogDir string
 }
 
 // ServeWith は Serve と同じサーバを、待ち受けるアドレスと置き場所を選んで起動する。
@@ -239,6 +242,7 @@ func ServeWith(o ServeOptions) error {
 		return err
 	}
 	setTrustedProxies(proxies)
+	logDir = o.LogDir
 	if len(proxies) > 0 {
 		logger().Info("trusted proxies", "nets", fmt.Sprint(proxies))
 	}
@@ -304,6 +308,7 @@ func ServeWith(o ServeOptions) error {
 	mux.HandleFunc("/api/register", handleRegister)
 	mux.HandleFunc("/api/version", handleVersion)
 	mux.HandleFunc("/api/access", handleAccess)
+	mux.HandleFunc("/api/logdir", handleLogDir)
 
 	// 既定（Serve）ではリスナを全インターフェースで張り、外部公開のオン/オフは
 	// リクエストごとに判定する（トグルが再起動なしで即時に効く）。
