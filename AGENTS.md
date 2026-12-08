@@ -12,7 +12,7 @@
 
 独立した Go モジュール `github.com/ShinteLab/suteme`。
 import パスは `github.com/ShinteLab/suteme`, `github.com/ShinteLab/suteme/training`。
-`core` は**タグで引いている**（`v0.2.0`。2026-10-05 に `replace ../core` から切り替えた）。
+`core` は**タグで引いている**（`v0.5.0`。2026-10-05 に `replace ../core` から切り替えた）。
 手元の `core` を直しても、タグを打って `go get github.com/ShinteLab/core@<タグ>` するまで suteme には入らない。
 プロジェクト横断の方針は親ディレクトリの `AGENTS.md` を参照。
 **課題は `TODO.md` にまとめてある**（未解決のものはすべてそちら）。直したものの経緯と
@@ -84,7 +84,7 @@ $env:SUTEME_SLOW=1; go test -timeout 6h ./...   # 計測まで全部
 
 **`SUTEME_SLOW` はファイルを書き換えるものには効かない。**
 `SUTEME_REBUILD`（学習データの作り直し）と CSV を吐くダンプ系
-（`SUTEME_LOOKSIG` / `SUTEME_LOOKHELP` / `SUTEME_LOOKCHECK` / `SUTEME_ORIENT` / `SUTEME_EMPTIED`）は
+（`SUTEME_LOOKPAIRS` / `SUTEME_LOOKGROUPS` / `SUTEME_LOOKGROUP` / `SUTEME_ORIENT` / `SUTEME_EMPTIED`）は
 別の名前のまま＝「うっかり全部走らせた」で資産が変わらないようにする。
 
 テストを速くした経緯（局面ごとのループの並列化・`SUTEME_SLOW` に回した計測）は `_docs/performance.md`。
@@ -266,7 +266,7 @@ SFEN 文字列を生成 → ValidatePieces で駒数検証
   `WithRegion` / `WithRect` は通さない（手動指定はそのまま使う、という公開 API の約束）
 - **`gridAlignment` は全マスシフトに不変。** 1マス滑った窓も信頼度 1.00 で通るので、信頼度で滑りを落とせと
   テストに求めない（件数を縛る）。滑りを見るのは最弱の線（`weakestLineRatio`。候補どうしの比較専用で信頼度には使えない）と帯の判定器
-- `ValidateBoard` の均一性は `extractCellUnclipped`（盤の外も含める）で測る。`ExtractCell` に寄せない
+- `ValidateBoard` の均一性は `unclippedCellRect`（盤の外も含める）で測る。`ExtractCell` に寄せない
 - 行間隔の上限は `h/9`（`min(w,h)/9` にしない）・`findPeaks` は端も走査する・マスの縦横比は `boardAspect` = 1.09。
   どれも盤だけを切り出した画像で 1〜3 マスずれていた原因
 - 負例を落とすために `MinBoardConfidence` を上げない（格子線の薄い実盤の中継画像を落とす）

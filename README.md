@@ -48,7 +48,7 @@ sfen, err := suteme.LoadSFEN(img)
 go get github.com/ShinteLab/suteme
 ```
 
-`core` はタグ（`v0.2.0`）で引いている（2026-10-05。それまでは相対パスの `replace`）。
+`core` はタグ（`v0.5.0`）で引いている（2026-10-05。それまでは相対パスの `replace`）。
 `core` を手元で直しても、タグを打って `go.mod` を上げるまで `suteme` には入らない。
 
 ---
@@ -70,7 +70,7 @@ fmt.Println(board) // '/' 区切りの9段。手番・持ち駒・手数は付�
 `LoadSFEN` が返すのは**盤面部分だけ**。suteme の責務を「画像 → 盤面」に閉じてある。
 
 駒種の推論器はカレントディレクトリ、次に実行ファイルのディレクトリから自動で読む
-（`training_data_v6.bin` があれば k-NN、無ければ `model_v6.json` の NN）。
+（`training_data_v10.bin` があれば k-NN、無ければ `model_v10.json` の NN）。
 見つからなければ `ErrNoPredictor` を返す。
 
 ### 駒数の検証・持ち駒の推定まで
@@ -130,7 +130,7 @@ r, err := suteme.Recognize(img, suteme.WithRect(4, 1, 637, 703))
 r, _ := suteme.Recognize(img)
 
 fmt.Println(r.Debug)
-// region=(4,1)-(637,703) cell=70x78 src=detect conf=1.00 predictor=knn(k=5, samples=5265) <- ./training_data_v6.bin
+// region=(4,1)-(637,703) cell=70x78 src=detect conf=1.00 predictor=knn(k=1, samples=5265) <- ./training_data_v10.bin
 
 fmt.Print(r.Debug.Dump())        // 盤の形に並べた表記と確信度
 r.Debug.LowConfidenceCells(0.6)  // 怪しいマスだけ絞り込む
@@ -196,17 +196,17 @@ suteme-training -addr localhost:8888 -base /st D:/path/to/suteme-data
 自動分類と推論候補で埋まる）→ 履歴タブで「全選択」→「学習」。
 ズレていれば解析タブで盤面をドラッグ指定し、違うマスだけクリックして直す。
 
-学習データは `training_data_v6.bin` に累積し、k-NN はそこから即座に構築される
+学習データは `training_data_v10.bin` に累積し、k-NN はそこから即座に構築される
 （学習処理は要らない）。「学習」が数秒で終わるのはこのため。
 ファイルは float32 のバイナリで、JSON だった v3 に比べて 178MB → 36.5MB・
 読み込み 1.72s → 42ms（16605 サンプルでの実測）。
 **版を上げたときは旧ファイルを読まない。** 学習データは履歴の画像と正解 SFEN から
 全部作り直せるので、履歴タブで「全選択」→「学習」すればよい。
 
-比較用の gobrain NN（`model_v6.json`）は**既定では訓練しない**。
+比較用の gobrain NN（`model_v10.json`）は**既定では訓練しない**。
 訓練時間が累積サンプル数に比例して数十分かかるうえ、認識に使うのは k-NN だからで、
 必要なときだけ履歴タブの「NN（比較用）も学習し直す」を付ける。
-そのため `model_v6.json` は学習データより古いことがあり、画面では
+そのため `model_v10.json` は学習データより古いことがあり、画面では
 「NN（学習データより古い）」と断って表示する。
 
 ### 認識率を測る（評価タブ）
@@ -288,7 +288,7 @@ curl -F image=@board.png -F sfen="lnsgkgsnl/..." \
 - **API 経由のデータは「未確認」として入り、学習には使われない。**
   画像と SFEN の対応は機械には検証できないので、解析タブで人が一度見て
   保存し直すまで通さない
-- **履歴の上限（200 件）に達したら 507 で断る。古い局面は消さない**
+- **履歴の上限（300 件）に達したら 507 で断る。古い局面は消さない**
 
 ### 配布用に書き出す（認識器を配る）
 
