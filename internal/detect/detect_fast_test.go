@@ -6,8 +6,10 @@ import (
 	"image/draw"
 	"math"
 	"math/rand"
+	"reflect"
 	"sort"
 	"testing"
+	"time"
 
 	"github.com/ShinteLab/suteme/internal/imaging"
 	"github.com/ShinteLab/suteme/internal/region"
@@ -535,6 +537,144 @@ func TestPlanedImageSameAnswers(t *testing.T) {
 					t.Errorf("%s %v: 遮られたマスが変わる", name, br.Bounds)
 				}
 			}
+		}
+	}
+}
+
+// pickWithSpacingNaive は旧 `pickWithSpacing`（期待位置ごとに全部のピークを見て最も近いものを探す）。
+func pickWithSpacingNaive(peaks []int, signal []int, count int, targetSpacing float64, maxSpacing float64) ([]int, float64) {
+	n := len(peaks)
+	minFound := max(count*6/10, 5)
+	if n < minFound {
+		return nil, 0
+	}
+	bestScore, bestSpacing, bestOrigin := 0.0, 0.0, 0.0
+	bestSlots := make([]int, count)
+	for i := 0; i < n; i++ {
+		for j := i + 1; j < n; j++ {
+			diff := float64(peaks[j] - peaks[i])
+			for gap := 1; gap <= count-1; gap++ {
+				spacing := diff / float64(gap)
+				if spacing < 10 || maxSpacing > 0 && spacing > maxSpacing {
+					continue
+				}
+				if targetSpacing > 0 {
+					if ratio := spacing / targetSpacing; ratio < 0.7 || ratio > 1.4 {
+						continue
+					}
+				}
+				tolerance := spacing * 0.3
+				origin := float64(peaks[i])
+				found, score := 0, 0.0
+				slots := make([]int, count)
+				for k := 0; k < count; k++ {
+					expected := origin + float64(k)*spacing
+					bestDist, bestIdx := tolerance, -1
+					for idx, p := range peaks {
+						if d := math.Abs(float64(p) - expected); d < bestDist {
+							bestDist, bestIdx = d, idx
+						}
+					}
+					if bestIdx >= 0 {
+						slots[k] = peaks[bestIdx]
+						found++
+						score += float64(signal[peaks[bestIdx]]) * (1 - pickTaper*bestDist/tolerance)
+					} else {
+						slots[k] = -1
+					}
+				}
+				if found >= minFound && score > bestScore {
+					bestScore, bestSpacing, bestOrigin = score, spacing, origin
+					copy(bestSlots, slots)
+				}
+			}
+		}
+	}
+	if bestSpacing == 0 {
+		return nil, 0
+	}
+	result := make([]int, count)
+	for k := range result {
+		if result[k] = bestSlots[k]; result[k] < 0 {
+			result[k] = int(bestOrigin + float64(k)*bestSpacing)
+		}
+	}
+	return result, bestSpacing
+}
+
+// ピークを表で引いても、選ぶ並びも間隔も全部見て探す版と 1 つも変わらないこと。
+// 平らな投影（同じ値が並んで全部ピークになる）と、間隔の揃った格子の両方で見る
+func TestPickWithSpacingMatchesNaive(t *testing.T) {
+	rng := rand.New(rand.NewSource(1))
+	picked := 0
+	for trial := range 150 {
+		signal := make([]int, 60+rng.Intn(240))
+		switch trial % 3 {
+		case 0: // でたらめ
+			for i := range signal {
+				signal[i] = rng.Intn(1000)
+			}
+		case 1: // 段ごとに平ら（色の縞）
+			v := 0
+			for i := range signal {
+				if i%(10+trial%17) == 0 {
+					v = rng.Intn(4) * 100
+				}
+				signal[i] = v
+			}
+		case 2: // 格子 + 雑音
+			for i := range signal {
+				signal[i] = rng.Intn(200)
+				if i%(11+trial%15) < 2 {
+					signal[i] += 800
+				}
+			}
+		}
+		peaks := findPeaks(signal, 1+rng.Intn(4))
+		if len(peaks) > 90 {
+			peaks = peaks[:90] // 旧実装は 3 乗で重い
+		}
+		for _, c := range []struct {
+			count  int
+			target float64
+		}{{10, 0}, {8, 0}, {10, 15}} {
+			limit := float64(len(signal)) / 9
+			got, gs := pickWithSpacing(peaks, signal, c.count, c.target, limit)
+			want, ws := pickWithSpacingNaive(peaks, signal, c.count, c.target, limit)
+			if gs != ws || !reflect.DeepEqual(got, want) {
+				t.Fatalf("%d 回目 %+v: %v (%v)、旧実装は %v (%v)", trial, c, got, gs, want, ws)
+			}
+			if got != nil {
+				picked++
+			}
+		}
+	}
+	if picked < 110 {
+		t.Errorf("並びが選ばれたのは %d 回だけで、比べられていない", picked)
+	}
+}
+
+// 色の縞だけの画像（投影が平らで、数百の画素がすべてピークになる）で止まったようにならないこと。
+// ピークを全部見て探していた頃は、この 2 枚に 48 秒かかっていた
+func TestDetectBoardFlatStripes(t *testing.T) {
+	for _, vertical := range []bool{false, true} {
+		img := image.NewRGBA(image.Rect(0, 0, 832, 832))
+		for y := range 832 {
+			for x := range 832 {
+				k := y / 89
+				if vertical {
+					k = x / 89
+				}
+				img.SetRGBA(x, y, color.RGBA{uint8(40 + k*53%200), uint8(60 + k*97%180), uint8(30 + k*31%210), 255})
+			}
+		}
+		start := time.Now()
+		br := DetectBoard(img)
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("vertical=%v: %v かかった", vertical, d)
+		}
+		if br != nil && ValidateBoard(img, br) >= MinBoardConfidence {
+			t.Errorf("vertical=%v: 縞を盤とみなした（%v）", vertical, br.Bounds)
 		}
 	}
 }

@@ -1847,8 +1847,13 @@ async function trainFromHistory() {
 
   // 進み具合は印（job）で読みに行く。学習は返事が来るまで何も返さないので、
   // 何件終わったか・あと何秒かを別の口から 1 秒ごとに取る
-  const job = Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
-  const stopProgress = watchTrainProgress(job, ids.length, btn, box);
+  const job = newJobID();
+  const stopProgress = watchProgress(job, p => {
+    box.innerHTML = progressHTML(p, trainPhases);
+    btn.textContent = p.phase === 'extract'
+      ? ids.length + ' 件を学習中 ' + p.done + '/' + p.total
+      : ids.length + ' 件を学習中...';
+  });
 
   try {
     const res = await fetch('api/trainhistory', {
@@ -1889,45 +1894,60 @@ async function trainFromHistory() {
   }
 }
 
-// 学習の進み具合を 1 秒ごとに読んで出す。止める関数を返す。
+// 進み具合を追うための印。サーバの処理は返事が来るまで何も返さないので、この印で別の口から読む
+function newJobID() {
+  return Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+}
+
+// 処理の進み具合を 1 秒ごとに読んで show に渡す。止める関数を返す。
 // 404 は「まだ始まっていない／もう終わった」なので何もしない
-function watchTrainProgress(job, count, btn, box) {
+function watchProgress(job, show) {
   let stopped = false, inFlight = false;
   const timer = setInterval(async () => {
     if (stopped || inFlight) return;
     inFlight = true;
     try {
-      const res = await fetch('api/trainprogress?job=' + job, { cache: 'no-store' });
-      if (!res.ok || stopped) return;
+      const res = await fetch('api/progress?job=' + job, { cache: 'no-store' });
+      if (!res.ok) return;
       const p = await res.json();
-      const text = trainProgressText(p);
-      box.innerHTML = '<span style="color:#888">' + escapeHTML(text) +
-        '（経過 ' + formatSeconds(p.elapsed) + '）</span>';
-      btn.textContent = p.phase === 'extract'
-        ? count + ' 件を学習中 ' + p.done + '/' + p.total
-        : count + ' 件を学習中...';
+      if (!stopped) show(p);
     } catch (_) {
-      // 読めなかった回は飛ばす（学習そのものの成否は本体のリクエストで分かる）
+      // 読めなかった回は飛ばす（処理そのものの成否は本体のリクエストで分かる）
     } finally { inFlight = false; }
   }, 1000);
   return () => { stopped = true; clearInterval(timer); };
 }
 
-function trainProgressText(p) {
-  // 件数が数えられる工程は、ここまでの速さから残りを見積もる
-  const remain = () => {
-    if (!p.total || !p.done || p.done >= p.total) return '';
-    const sec = p.phase_elapsed / p.done * (p.total - p.done);
-    return '・残り約 ' + formatSeconds(sec);
-  };
-  switch (p.phase) {
-    case 'extract': return '局面を切り出しています ' + p.done + '/' + p.total + remain();
-    case 'wait': return '別の学習が終わるのを待っています';
-    case 'merge': return '学習データを保存して k-NN を組み直しています';
-    case 'strip': return '盤の縁の帯（1マスずれの判定用）を作り直しています';
-    case 'orient': return '向き照合データ（配布用）を作り直しています';
-    default: return '学習中です';
+// 工程（サーバの progress.go）の名前。並びは進む順
+const trainPhases = [
+  ['extract', '局面を切り出しています'],
+  ['wait', '別の学習が終わるのを待っています'],
+  ['merge', '学習データを保存して k-NN を組み直しています'],
+  ['strip', '盤の縁の帯（1マスずれの判定用）を作り直しています'],
+  ['orient', '向き照合データ（配布用）を作り直しています'],
+];
+const evalPhases = [
+  ['eval-load', '画像を読んでいます'],
+  ['eval-samples', '学習サンプルを切り出しています'],
+  ['eval-holdout', '1 局面ずつ外した k-NN を作っています'],
+  ['eval-look', '似た盤を束ねています'],
+  ['eval-unseen', '1 束ずつ外した k-NN を作っています'],
+  ['eval-boards', '局面を測っています'],
+  ['eval-negative', '盤面の無い画像を測っています'],
+];
+
+// 「(4/7) 似た盤を束ねています 120/254・残り約 40秒（経過 2分10秒）」の形。
+// **残りはいまの工程のぶんだけ**（工程ごとに 1 件の重さが違うので、全体の残りは出さない）
+function progressHTML(p, phases) {
+  const i = phases.findIndex(x => x[0] === p.phase);
+  let text = i < 0 ? '処理中です' : '(' + (i + 1) + '/' + phases.length + ') ' + phases[i][1];
+  if (p.total) {
+    text += ' ' + p.done + '/' + p.total;
+    if (p.done && p.done < p.total) {
+      text += '・この工程の残り約 ' + formatSeconds(p.phase_elapsed / p.done * (p.total - p.done));
+    }
   }
+  return '<span style="color:#888">' + escapeHTML(text) + '（経過 ' + formatSeconds(p.elapsed) + '）</span>';
 }
 
 function formatSeconds(sec) {
@@ -2668,15 +2688,18 @@ async function runEvaluation() {
   const holdout = document.getElementById('eval-holdout').checked;
   btn.disabled = true;
   btn.style.opacity = '0.4';
-  status.innerHTML = holdout
-    ? '評価中です。局面ごとに k-NN を組み直すので数分かかります（進行状況はサーバのログに出ます）…'
-    : '評価中です…';
+  status.innerHTML = '<span style="color:#888">評価を始めています…</span>';
+  const job = newJobID();
+  const phases = holdout ? evalPhases
+    : evalPhases.filter(x => ['eval-load', 'eval-boards', 'eval-negative'].includes(x[0]));
+  const stopProgress = watchProgress(job, p => { status.innerHTML = progressHTML(p, phases); });
   try {
     const res = await fetch('api/evaluate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ label: document.getElementById('eval-label').value, holdout }),
+      body: JSON.stringify({ label: document.getElementById('eval-label').value, holdout, job }),
     });
+    stopProgress();
     if (!res.ok) {
       let msg = await res.text();
       try { msg = JSON.parse(msg).error; } catch (_) {}
@@ -2700,6 +2723,7 @@ async function runEvaluation() {
   } catch (err) {
     status.innerHTML = '<span style="color:#ff8080">エラー: ' + escapeHTML(err.message) + '</span>';
   } finally {
+    stopProgress();
     btn.disabled = false;
     btn.style.opacity = '1';
   }

@@ -159,7 +159,8 @@ type LookGrouping struct {
 
 // machineLookGroups は確認済みで盤面座標のある局面を機械で束ねる。
 // 足りない組の助け合いを測って控え（data/look_pairs.json）に足してから束ねる。
-func machineLookGroups(entries []HistoryEntry) (*LookGrouping, error) {
+// 進み具合は job に出す（数えるのは組。局面ごとに足りない組の数が大きく違うので）
+func machineLookGroups(entries []HistoryEntry, job *progressJob) (*LookGrouping, error) {
 	lookPairsMu.Lock()
 	defer lookPairsMu.Unlock()
 
@@ -218,6 +219,11 @@ func machineLookGroups(entries []HistoryEntry) (*LookGrouping, error) {
 		}
 	}
 
+	total := 0
+	for _, ps := range missing {
+		total += len(ps)
+	}
+	job.setPhase(phaseEvalLook, total)
 	measured := 0
 	if len(missing) > 0 {
 		start := time.Now()
@@ -262,10 +268,6 @@ func machineLookGroups(entries []HistoryEntry) (*LookGrouping, error) {
 			tids = append(tids, id)
 		}
 		sort.Strings(tids)
-		total := 0
-		for _, ps := range missing {
-			total += len(ps)
-		}
 		logger().Info("look: 局面どうしの助け合いを測ります", "pairs", total, "targets", len(tids))
 
 		var mu sync.Mutex
@@ -284,6 +286,7 @@ func machineLookGroups(entries []HistoryEntry) (*LookGrouping, error) {
 			s := tg.snap
 			res := map[string]float64{}
 			for _, pid := range missing[tid] {
+				job.step()
 				p := pmap[pid]
 				if p == nil {
 					continue

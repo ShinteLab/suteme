@@ -78,7 +78,7 @@ func TestSamplesFromEntriesMatchesSequential(t *testing.T) {
 		ids = append(ids, unverified)
 	}
 
-	job := &trainJob{}
+	job := &progressJob{}
 	gotRes, got := samplesFromEntries(ids, byID, job)
 	wantRes, want := samplesFromEntriesSequential(ids, byID)
 	if !reflect.DeepEqual(gotRes, wantRes) {
@@ -98,15 +98,15 @@ func TestSamplesFromEntriesMatchesSequential(t *testing.T) {
 	t.Logf("%d 局面・%d サンプルで一致を確かめた", len(ids), len(want))
 }
 
-// TestTrainProgressEndpoint は進み具合の口の約束を確かめる。
+// TestProgressEndpoint は進み具合の口の約束を確かめる。
 //   - 印の付いた学習の間は工程と件数を返す
 //   - 終わったら（または知らない印なら）404
 //   - 形の違う印・走っている印は追わない（他の人の学習を上書きしない）
-func TestTrainProgressEndpoint(t *testing.T) {
-	get := func(id string) (int, trainProgress) {
+func TestProgressEndpoint(t *testing.T) {
+	get := func(id string) (int, progressState) {
 		rec := httptest.NewRecorder()
-		handleTrainProgress(rec, httptest.NewRequest(http.MethodGet, "/api/trainprogress?job="+id, nil))
-		var p trainProgress
+		handleProgress(rec, httptest.NewRequest(http.MethodGet, "/api/progress?job="+id, nil))
+		var p progressState
 		if rec.Code == http.StatusOK {
 			if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
 				t.Fatal(err)
@@ -115,7 +115,7 @@ func TestTrainProgressEndpoint(t *testing.T) {
 		return rec.Code, p
 	}
 
-	job, end := startTrainJob("abc-123")
+	job, end := startJob("abc-123")
 	if job == nil {
 		t.Fatal("印を登録できない")
 	}
@@ -127,13 +127,13 @@ func TestTrainProgressEndpoint(t *testing.T) {
 		t.Errorf("進み具合が違う: %d %+v", code, p)
 	}
 
-	if dup, _ := startTrainJob("abc-123"); dup != nil {
+	if dup, _ := startJob("abc-123"); dup != nil {
 		t.Error("走っている印を上書きした")
 	}
-	if bad, _ := startTrainJob("../x"); bad != nil {
+	if bad, _ := startJob("../x"); bad != nil {
 		t.Error("形の違う印を受けた")
 	}
-	if none, _ := startTrainJob(""); none != nil {
+	if none, _ := startJob(""); none != nil {
 		t.Error("印の無い学習を追った")
 	}
 
@@ -143,7 +143,7 @@ func TestTrainProgressEndpoint(t *testing.T) {
 	}
 
 	// 印の無い学習（nil）でも呼べる
-	var nilJob *trainJob
+	var nilJob *progressJob
 	nilJob.setPhase(phaseMerge, 0)
 	nilJob.step()
 }
