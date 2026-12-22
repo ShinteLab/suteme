@@ -252,7 +252,7 @@ func ServeWith(o ServeOptions) error {
 	// 学習データがあれば k-NN を構築（学習処理は不要）
 	data, dataPath := loadExistingTrainingData()
 	if data != nil {
-		if kn := recognize.NewKNN(data.Samples); kn != nil {
+		if kn := recognize.NewFastKNN(data.Samples); kn != nil {
 			knn = kn
 			logger().Info("Built k-NN", "samples", kn.Len(), "file", dataPath)
 		}
@@ -1471,7 +1471,7 @@ func mergeTrainingData(fresh []recognize.TrainingSample, job *trainJob) (*recogn
 	}
 
 	// k-NN は生データから即再構築（学習不要）
-	kn := recognize.NewKNN(data.Samples)
+	kn := recognize.NewFastKNN(data.Samples)
 	modelLock.Lock()
 	if kn != nil {
 		knn = kn

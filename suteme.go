@@ -10,7 +10,9 @@ import (
 
 	"github.com/ShinteLab/core/sfen"
 	"github.com/ShinteLab/suteme/internal/detect"
+	"github.com/ShinteLab/suteme/internal/imaging"
 	"github.com/ShinteLab/suteme/internal/recognize"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // ErrBoardNotFound は画像から盤面領域を特定できなかったことを表す
@@ -115,6 +117,13 @@ func Recognize(img image.Image, opts ...Option) (*Result, error) {
 			return nil, err
 		}
 	}
+	// 輝度を 1 回だけ作り、検出・検証・認識で使い回す（_docs/performance.md「認識の速さ」）。
+	// 盤の矩形が分かっているなら、読むのは盤のまわりだけ
+	area := img.Bounds()
+	if cfg.region != nil {
+		area = region.AroundBoard(img, cfg.region)
+	}
+	img = imaging.WithGrayPlane(img, area)
 	br, conf, src := cfg.boardRegion(img)
 	if br == nil {
 		return nil, fmt.Errorf("%w（信頼度 %.0f%%）", ErrBoardNotFound, conf*100)

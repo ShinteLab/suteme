@@ -35,7 +35,11 @@ type KNN struct {
 	// 分けておかないと駒サンプルの走査が 3 倍の距離を歩く。
 	pieces  []TrainingSample // 駒サンプル（空を除く）
 	empties []TrainingSample // 空サンプル（ClassEmpty）
-	source  string           // 読み込み元のファイルパス（LoadPredictor が設定。デバッグ表示用）
+	// fastPieces / fastEmpties は足切り用の控え（`NewFastKNN` で作ったときだけ。knnfilter.go）。
+	// nil なら足切りせずに全部を `dist2` で測る。**答えはどちらでも同じ**
+	fastPieces, fastEmpties *distFilter
+
+	source string // 読み込み元のファイルパス（LoadPredictor が設定。デバッグ表示用）
 }
 
 // NewKNN はサンプルから k-NN 認識器を作る。サンプルが空なら nil
@@ -57,6 +61,21 @@ func NewKNN(samples []TrainingSample) *KNN {
 	return kn
 }
 
+// NewFastKNN は足切り用の控え（knnfilter.go）を持つ k-NN を作る。答えは `NewKNN` と同じで、
+// 1 走査が半分ほどの時間になる。サンプルが空なら nil。
+//
+// **読み込んで使い続ける認識器（`LoadPredictor` / `PredictorFrom` / 学習サーバ）のためのもの。**
+// 控えは 1 件 2.3KB（全件 10 万サンプルで 235MB・作るのに 0.1 秒）なので、局面ごとに k-NN を
+// 組み直して何百個も同時に持つホールドアウトの評価では `NewKNN` を使うこと。
+func NewFastKNN(samples []TrainingSample) *KNN {
+	kn := NewKNN(samples)
+	if kn == nil {
+		return nil
+	}
+	kn.fastPieces, kn.fastEmpties = newDistFilter(kn.pieces), newDistFilter(kn.empties)
+	return kn
+}
+
 // Len は保持しているサンプル数を返す
 func (kn *KNN) Len() int {
 	return len(kn.pieces) + len(kn.empties)
@@ -74,8 +93,12 @@ func (kn *KNN) PieceDistance(cell image.Image) float64 {
 		return math.Inf(1)
 	}
 	input := CellToInput(cell)
+	q := kn.fastPieces.query(input)
 	best := math.Inf(1)
-	for _, s := range kn.pieces {
+	for i, s := range kn.pieces {
+		if q != nil && kn.fastPieces.farther(q, i, best) {
+			continue
+		}
 		if d, ok := dist2(input, s.Input, best); ok {
 			best = d
 		}
@@ -194,9 +217,13 @@ func pieceConf(t nearestTwo) float64 {
 // 空には向きが無いので、そのままと 180 度回した版の近いほうで測る
 // （空サンプルは回転させずに 1 通りしか持っていない）。
 func (kn *KNN) nearestEmpty(full [2][]float64, limit float64) float64 {
+	qs := [2][]float32{kn.fastEmpties.query(full[0]), kn.fastEmpties.query(full[1])}
 	best := limit
-	for _, s := range kn.empties {
-		for _, in := range full {
+	for i, s := range kn.empties {
+		for w, in := range full {
+			if qs[w] != nil && kn.fastEmpties.farther(qs[w], i, best) {
+				continue
+			}
 			if d, ok := dist2(in, s.Input, best); ok {
 				best = d
 			}
@@ -238,14 +265,7 @@ func (kn *KNN) matchesEmpty(cell, rotated image.Image, pieceDist float64) (float
 // 駒種は空を除いたサンプルの最近傍 1 件で決める（`KNN` のコメント）。
 // 信頼度は 1 位と 2 位の駒種の距離の差（`pieceConf`）。
 func (kn *KNN) Predict(cell image.Image) (int, float64) {
-	input := CellToInput(cell)
-	top := newNearestTwo()
-	for _, s := range kn.pieces {
-		if d, ok := dist2(input, s.Input, top.d2); ok {
-			top.push(d, s.Label)
-		}
-	}
-
+	top := kn.scanTwo(CellToInput(cell))
 	if e, ok := kn.matchesEmpty(cell, imaging.Rotate180(cell), top.d1); ok {
 		return ClassEmpty, confFromDist(top.d1, e)
 	}
@@ -269,8 +289,12 @@ func confFromDist(loser, winner float64) float64 {
 
 // scanTwo は駒サンプルを 1 回走査して、1 位と 2 位の駒種を返す。
 func (kn *KNN) scanTwo(input []float64) nearestTwo {
+	q := kn.fastPieces.query(input)
 	top := newNearestTwo()
-	for _, s := range kn.pieces {
+	for i, s := range kn.pieces {
+		if q != nil && kn.fastPieces.farther(q, i, top.d2) {
+			continue
+		}
 		if d, ok := dist2(input, s.Input, top.d2); ok {
 			top.push(d, s.Label)
 		}
@@ -280,7 +304,11 @@ func (kn *KNN) scanTwo(input []float64) nearestTwo {
 
 // nearerThan は limit より近い駒サンプルがあるかを返す。
 func (kn *KNN) nearerThan(input []float64, limit float64) bool {
-	for _, s := range kn.pieces {
+	q := kn.fastPieces.query(input)
+	for i, s := range kn.pieces {
+		if q != nil && kn.fastPieces.farther(q, i, limit) {
+			continue
+		}
 		if _, ok := dist2(input, s.Input, limit); ok {
 			return true
 		}

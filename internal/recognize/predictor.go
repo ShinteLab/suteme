@@ -106,7 +106,7 @@ func PredictorFrom(r io.Reader, name string) (Predictor, error) {
 	if err != nil {
 		return nil, err
 	}
-	kn := NewKNN(data.Samples)
+	kn := NewFastKNN(data.Samples)
 	if kn == nil {
 		return nil, fmt.Errorf("学習データが空です")
 	}
@@ -125,7 +125,7 @@ func LoadPredictor(dir string) (Predictor, error) {
 		if err != nil {
 			continue
 		}
-		if kn := NewKNN(data.Samples); kn != nil {
+		if kn := NewFastKNN(data.Samples); kn != nil {
 			kn.source = dataPath
 			return kn, nil
 		}

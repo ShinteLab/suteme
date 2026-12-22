@@ -128,6 +128,7 @@ ikkyoku などの使う側は `suteme.X`（認識する側）と `training.X`（
 | | `recognize.go` | **盤面の認識**: 81マスを読んで盤面文字列にする（`RecognizeBoard` / `RecognizeBoardDetail`）・指定したマスだけを読む（`ReadCellsDetail`）・マスを 1 つ読む（`readCell`。どちらもこれを通る）・マスごとの記録 `CellDebug`・マスの並列化（`recognizeCells`）|
 | | `boardorient.go` | **空/先手/後手の判定**: `BoardOrient` / `ClassifyCellFor`（向きの回転照合）・分類器の「空」を照合で駒に戻す（`overturnEmpty`）|
 | | `knn.go` | **駒種認識(k-NN)**: 学習不要・最近傍 1 件で駒種を決める。現在の主認識器。1 位と 2 位の駒種の距離（`nearestTwo` / `dist2`）と確信度（`pieceConf`）|
+| | `knnfilter.go` | **k-NN の足切り**: 連続した float32 の控え（`distFilter`）で確実に遠いサンプルを捨てる。持つのは `NewFastKNN` で作った k-NN だけ（答えは `NewKNN` と同じ）|
 | | `model.go` | **駒種認識(NN推論)**: gobrain `Model` の読み込み（`LoadModel` / `ReadModel`）と推論（比較用。主認識器は k-NN）|
 | | `orient.go` | **向き照合データの探索**: `orient_data_v3.bin`・`SetOrientMatcher` / `OrientMatcherFrom`（NN を配る構成の穴埋め）|
 | | `feature.go` | **入力ベクトル**: マスの中央の切り出し（`CellToInput` / `SampleInput`）・勾配方向の特徴（`gradientVector`。40px・8x8 セル・9 方向 = 576 次元）|
@@ -142,7 +143,7 @@ ikkyoku などの使う側は `suteme.X`（認識する側）と `training.X`（
 | | `visible.go` | **見えないマス**: 手や頭が盤に被ったマスの判定（罫線の交点が見えているか）・`HiddenCells` / `HiddenCellsWith`・遮られたマス `occludedCells`（検出の 1 マス戻しに使う）|
 | `internal/region`（盤の外枠） | `region.go` | **盤の外枠とマス割り**: `BoardRegion` / `BoardRegionFromRect`・マスの切り出し `ExtractCell`（余白は盤の外枠で切る）・盤の地色 `BoardColor` |
 | `internal/imaging`（下回り） | `imaging.go` | グレースケール変換・`BoxBlur`（分離＋窓和）・Sobel・`Rotate180`・面積平均の縮小（`ResizeGray`）・輝度の中央値 |
-| | `grayplane.go` | **盤の範囲の輝度を先に作る**: `WithGrayPlane`（切り出し・検証が同じ輝度を読む）・`ParallelFor` |
+| | `grayplane.go` | **盤の範囲の輝度を先に作る**: `WithGrayPlane`（切り出し・検証・地色・見えないマスが同じ輝度を読む）・`ExactGray`（元の読み方と値が同じときだけ使う口）・`ParallelFor` |
 | | `draw.go` | 画像の複製（`CloneRGBA`）|
 | `internal/fileio`（下回り） | `fileio.go` | **ファイル表現の下回り**: float32 への丸め（`Quantize`）・`AsPeeker` |
 | `internal/testutil`（テスト専用） | `data.go` / `board.go` / `blur.go` / `stub.go` | 保存済み局面の読み込み（`FindDataDir` / `LoadSavedBoards` / `MapSavedBoards`。`data/` はモジュールのルートから引く）・合成盤面（`MakeBoardImage`）・`BoxBlur` の素直な実装・推論器の代役 |
@@ -287,6 +288,8 @@ SFEN 文字列を生成 → ValidatePieces で駒数検証
 - 空の判定の上限（`emptyMatchMax`）を外して距離の比較だけにしない（初めて見る盤の駒が空に飲まれる）
 - 分類器の空判定の境目は盤ごとに引き直す（`BoardEmptyCover`）。上限 `emptyCoverHigh`(0.30) を緩めない
 - `ExtractCell` の余白は盤の外枠で切る。`cellBoardColor` を余白抜きで取らない
+- **使い続ける認識器は `NewFastKNN`、ホールドアウトは `NewKNN` で作る。** 足切り用の控えは全件で 235MB あるので、
+  局面ごとに k-NN を何百個も持つ評価に使うとメモリが足りなくなる（`_docs/performance.md`）
 - 推論器を並列に呼んでよいかは推論器が決める（`ConcurrentPredictor`）。名乗らない推論器は逐次
 
 ### 学習データの版（`_docs/recognize.md` / `_docs/distribution.md`）

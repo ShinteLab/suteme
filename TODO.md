@@ -180,8 +180,6 @@ Phase 2 から引き継いだもの（2026-09-28）と、AGENTS.md の「今後�
 ### 認識の速さ
 
 - [ ] **測ってあるが入れていない手**（「認識の速さ」の節の「まだ残っている手」）
-      - サンプルを連続した float32 に畳む（v8 の頃の試作で逐次 997ms → 818ms。v9 では未測定）。ただし `NewKNN` が
-        150MB のコピーになるので、局面ごとに k-NN を組み直す leave-one-out のテストも測ること
       - 盤の検出（1 枚 42ms）の内訳は、候補ごとの微調整 `refineRegion` 47%・`ValidateBoard` 32%・
         `pickWithSpacing` 14%・`finishRegion` 14%（重なりあり。2026-11-11）。中身は範囲ごとの `BoxBlur` と
         `lineProjections`

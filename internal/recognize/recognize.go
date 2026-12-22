@@ -80,11 +80,12 @@ type boardRead struct {
 
 // prepareBoard は盤の地色・見えないマス・空判定の境目を求め、マスの切り出しが読む輝度を先に作る。
 func prepareBoard(img image.Image, br *region.BoardRegion) *boardRead {
+	// 地色・見えないマス・マスの切り出しが読む輝度を、盤の 1 マス外まで先に作っておく
+	// （grayplane.go。`ExtractCell` が RGBA へ写したものと同じ輝度のグレースケールを返すように
+	// なる。`Recognize` が作った輝度が添えてあればそれを使い回す）
+	img = imaging.WithGrayPlane(img, region.AroundBoard(img, br))
 	bc := region.BoardColor(img, br)
 	hidden := detect.HiddenCellsWith(img, br, bc)
-	// マスの切り出しが読む輝度を、盤の範囲ぶん先に作っておく（grayplane.go。
-	// `ExtractCell` が RGBA へ写したものと同じ輝度のグレースケールを返すようになる）
-	img = imaging.WithGrayPlane(img, br.Bounds)
 	return &boardRead{img: img, br: br, bc: bc, hidden: hidden, bo: NewBoardOrient(img, br, bc)}
 }
 

@@ -9,6 +9,9 @@ import (
 )
 
 func ConvertGray(src image.Image) *image.Gray {
+	if p, ok := src.(*GrayPlaned); ok {
+		src = p.Image // 添えた輝度（`RGBAGray`）とは丸め方が違うので、元の画像から写す
+	}
 	bounds := src.Bounds()
 	gray := image.NewGray(bounds)
 	if sg, ok := src.(*image.Gray); ok {

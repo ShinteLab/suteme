@@ -4,8 +4,8 @@ import (
 	"image"
 	"image/draw"
 	"math"
-	"sort"
 
+	"github.com/ShinteLab/suteme/internal/imaging"
 	"github.com/ShinteLab/suteme/internal/region"
 )
 
@@ -61,9 +61,10 @@ const (
 // lineProber は罫線のコントラストを点ごとに測る道具。
 type lineProber struct {
 	g      *image.Gray
-	xs, ys [10]int     // 縦線の x / 横線の y
-	pw, ph float64     // マスの幅 / 高さ
-	solid  *image.Gray // 太い暗い塊（髪など）。0 以外 = 塊の中
+	xs, ys [10]int          // 縦線の x / 横線の y
+	pw, ph float64          // マスの幅 / 高さ
+	solid  *image.Gray      // 太い暗い塊（髪など）。0 以外 = 塊の中
+	lines  [20]lineContrast // 罫線ごとの線の暗さ（`lineIndex`）
 }
 
 func newLineProber(g *image.Gray, br *region.BoardRegion) *lineProber {
@@ -76,19 +77,85 @@ func newLineProber(g *image.Gray, br *region.BoardRegion) *lineProber {
 	p.ys[9] = br.Cells[8][0].Max.Y
 	p.pw = float64(p.xs[9]-p.xs[0]) / 9
 	p.ph = float64(p.ys[9]-p.ys[0]) / 9
+	p.measureLines()
 	return p
 }
 
-func (p *lineProber) at(x, y int) (int, bool) {
-	b := p.g.Bounds()
-	if !(image.Point{x, y}.In(b)) {
-		return 0, false
-	}
-	return int(p.g.Pix[(y-b.Min.Y)*p.g.Stride+(x-b.Min.X)]), true
+// lineContrast は罫線 1 本の、線に沿った点ごとの「線の暗さ」（`measure`）の控え。
+// しきい値を決めるとき（`lineThreshold`）に全部の点を測るので、腕を測るとき（`armSeen`）は
+// 測り直さずにここから引く。
+type lineContrast struct {
+	from int     // 先頭の点の座標
+	c    []int16 // 線の暗さ（測れない点は contrastNone）
 }
 
-// sample は罫線 line（横線なら horiz=true で ys[line]、縦線なら xs[line]）の、
-// 線に沿った座標 t における「線の暗さ」（両脇の明るさ − 線の明るさ）を返す。
+// contrastNone は測れなかった点の印（線の暗さは -255..255 なので重ならない）
+const contrastNone = math.MinInt16
+
+// lineIndex は控えの番号（0..9 が横線、10..19 が縦線）
+func lineIndex(horiz bool, line int) int {
+	if horiz {
+		return line
+	}
+	return 10 + line
+}
+
+// measureLines は 20 本の罫線の全部の点を測って控える。線どうしは独立なので並列に測る。
+func (p *lineProber) measureLines() {
+	imaging.ParallelFor(len(p.lines), func(i int) {
+		horiz, line := i < 10, i%10
+		from, to := p.ys[0], p.ys[9]
+		if horiz {
+			from, to = p.xs[0], p.xs[9]
+		}
+		lc := lineContrast{from: from, c: make([]int16, maxInt(to-from, 0))}
+		w := p.probe(horiz)
+		buf := make([]int, 2*w.reach()+1)
+		for k := range lc.c {
+			lc.c[k] = p.measure(horiz, line, from+k, w, buf)
+		}
+		p.lines[i] = lc
+	})
+}
+
+// sample は罫線 line の、線に沿った座標 t における「線の暗さ」を控えから返す。
+func (p *lineProber) sample(horiz bool, line, t int) (float64, bool) {
+	c := int16(contrastNone)
+	lc := &p.lines[lineIndex(horiz, line)]
+	if k := t - lc.from; k >= 0 && k < len(lc.c) {
+		c = lc.c[k]
+	} else {
+		w := p.probe(horiz)
+		c = p.measure(horiz, line, t, w, make([]int, 2*w.reach()+1))
+	}
+	return float64(c), c != contrastNone
+}
+
+// probeWidth は線の暗さを測る幅（px）
+type probeWidth struct {
+	win  int // 線の中心を探す範囲（±）
+	half int // 線の半幅
+	side int // 両脇を測る幅
+}
+
+// reach は推定位置からいちばん遠くまで読む距離
+func (w probeWidth) reach() int { return w.win + w.half + w.side }
+
+func (p *lineProber) probe(horiz bool) probeWidth {
+	pitch := p.pw
+	if horiz {
+		pitch = p.ph
+	}
+	return probeWidth{
+		win:  maxInt(2, int(math.Round(pitch*visScanWin))),
+		half: maxInt(2, int(math.Round(pitch*visLineHalf))),
+		side: maxInt(3, int(math.Round(pitch*visSideWidth))),
+	}
+}
+
+// measure は罫線 line（横線なら horiz=true で ys[line]、縦線なら xs[line]）の、
+// 線に沿った座標 t における「線の暗さ」（両脇の明るさ − 線の明るさ）を測る。
+// 測れなければ contrastNone。buf は長さ 2*w.reach()+1 の作業用。
 //
 // **線の中心を ±visScanWin の中で走査し、その中心から見た両脇で比べる。**
 // 推定位置から固定の範囲で「最も暗い値」と「その外側」を比べると、
@@ -97,76 +164,83 @@ func (p *lineProber) at(x, y int) (int, bool) {
 //
 // **両脇は平均ではなく最も明るい値を取る**（同じ理由。脇の輪郭や木目で暗く引っ張られない）。
 // **外枠は盤の内側だけと比べる**（外は盤の外で、何があるか分からない）。
-func (p *lineProber) sample(horiz bool, line, t int) (float64, bool) {
-	pos, pitch := p.xs[line], p.pw
+//
+// 線を横切る画素を先に buf へ写してから比べる（1 画素ごとに範囲の確認と添字の計算を
+// すると、認識 1 枚の 3 分の 1 をここで使っていた）。答えは素直に読む版と同じ
+// （`TestLineContrastMatchesNaive`）。
+func (p *lineProber) measure(horiz bool, line, t int, w probeWidth, buf []int) int16 {
+	b := p.g.Rect
+	// q は線を横切る向きの座標。画素は Pix[base+(q-lo)*step]
+	pos, lo, hi, base, step := p.xs[line], b.Min.X, b.Max.X, (t-b.Min.Y)*p.g.Stride, 1
+	in := t >= b.Min.Y && t < b.Max.Y
 	if horiz {
-		pos, pitch = p.ys[line], p.ph
+		pos, lo, hi, base, step = p.ys[line], b.Min.Y, b.Max.Y, t-b.Min.X, p.g.Stride
+		in = t >= b.Min.X && t < b.Max.X
 	}
-	win := maxInt(2, int(math.Round(pitch*visScanWin)))
-	k := maxInt(2, int(math.Round(pitch*visLineHalf)))
-	side := maxInt(3, int(math.Round(pitch*visSideWidth)))
-	at := func(d int) (int, bool) {
-		if horiz {
-			return p.at(t, pos+d)
+	if !in {
+		return contrastNone
+	}
+	m := w.reach()
+	for i := range buf {
+		buf[i] = -1 // 画像の外
+		if q := pos - m + i; q >= lo && q < hi {
+			buf[i] = int(p.g.Pix[base+(q-lo)*step])
 		}
-		return p.at(pos+d, t)
 	}
-	brightest := func(d0, d1 int) (int, bool) {
+	// 推定位置から d0..d1 の最も明るい値（全部が画像の外なら -1）
+	brightest := func(d0, d1 int) int {
 		mx := -1
-		for d := d0; d <= d1; d++ {
-			if v, ok := at(d); ok && v > mx {
-				mx = v
-			}
+		for _, v := range buf[m+d0 : m+d1+1] {
+			mx = max(mx, v)
 		}
-		return mx, mx >= 0
+		return mx
 	}
-	best, found := math.Inf(-1), false
-	for d := -win; d <= win; d++ {
-		v, ok := at(d)
-		if !ok {
+	best := contrastNone
+	for d := -w.win; d <= w.win; d++ {
+		v := buf[m+d]
+		if v < 0 {
 			continue
 		}
-		low, okL := brightest(d-k-side, d-k)
-		high, okH := brightest(d+k, d+k+side)
 		var bg int
-		switch {
-		case line == 0 && okH:
-			bg = high
-		case line == 9 && okL:
-			bg = low
-		case line != 0 && line != 9 && okL && okH:
-			bg = minInt(low, high)
+		switch line {
+		case 0:
+			bg = brightest(d+w.half, d+w.half+w.side)
+		case 9:
+			bg = brightest(d-w.half-w.side, d-w.half)
 		default:
-			continue
+			bg = min(brightest(d-w.half-w.side, d-w.half), brightest(d+w.half, d+w.half+w.side))
 		}
-		if c := float64(bg - v); c > best {
-			best, found = c, true
+		if bg >= 0 {
+			best = max(best, bg-v)
 		}
 	}
-	return best, found
+	return int16(best)
 }
 
 // lineThreshold は盤全体の罫線のコントラストの中央値から「見えている」のしきい値を決める。
 // 同じ画像の中での比なので、解像度・ボケ・盤の配色に依らない。
+// 中央値は度数で取る（小さい順に並べて len/2 番目と同じ）。
 func (p *lineProber) lineThreshold() float64 {
-	var all []float64
-	for line := 0; line < 10; line++ {
-		for t := p.xs[0]; t < p.xs[9]; t++ {
-			if c, ok := p.sample(true, line, t); ok {
-				all = append(all, c)
-			}
-		}
-		for t := p.ys[0]; t < p.ys[9]; t++ {
-			if c, ok := p.sample(false, line, t); ok {
-				all = append(all, c)
+	var hist [2*255 + 1]int
+	n := 0
+	for i := range p.lines {
+		for _, c := range p.lines[i].c {
+			if c != contrastNone {
+				hist[int(c)+255]++
+				n++
 			}
 		}
 	}
-	if len(all) == 0 {
+	if n == 0 {
 		return visLineMin
 	}
-	sort.Float64s(all)
-	return math.Max(all[len(all)/2]*visLineFrac, visLineMin)
+	acc := 0
+	for i, k := range hist {
+		if acc += k; acc > n/2 {
+			return math.Max(float64(i-255)*visLineFrac, visLineMin)
+		}
+	}
+	return visLineMin
 }
 
 // buildSolidDark は「盤の地色よりずっと暗い画素」を太さで篩い、太い塊だけを残す。
@@ -264,10 +338,12 @@ func (p *lineProber) intersectionArms(i, j int, th float64) [4]float64 {
 // （添字は [横線][縦線]。腕が 1 本も測れなければ -1）。
 func intersectionSeen(img image.Image, br *region.BoardRegion, boardColor uint8) [10][10]float64 {
 	// 盤の外枠から 1 マス外までを灰色にする（画像全体は要らない）
-	pad := image.Pt(int(math.Ceil(float64(br.Bounds.Dx())/9)), int(math.Ceil(float64(br.Bounds.Dy())/9)))
-	rect := image.Rectangle{br.Bounds.Min.Sub(pad), br.Bounds.Max.Add(pad)}.Intersect(img.Bounds())
-	g := image.NewGray(rect)
-	draw.Draw(g, rect, img, rect.Min, draw.Src)
+	rect := region.AroundBoard(img, br)
+	g, ok := imaging.ExactGray(img, rect)
+	if !ok {
+		g = image.NewGray(rect)
+		draw.Draw(g, rect, img, rect.Min, draw.Src)
+	}
 
 	p := newLineProber(g, br)
 	th := p.lineThreshold()

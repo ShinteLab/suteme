@@ -37,12 +37,10 @@ const segSkipConfidence = 0.9
 func DetectBoard(img image.Image) *region.BoardRegion {
 	// 候補の検証・微調整が読む輝度を、画像全体ぶん先に作っておく（grayplane.go）
 	planed := imaging.WithGrayPlane(img, img.Bounds())
-	var gray *image.Gray
-	if _, ok := img.(*image.RGBA); ok {
-		// *image.RGBA なら RGBA への写しは元のままなので、検証用の輝度がそのまま
-		// `ConvertGray(img)` と同じ値になる（`TestRGBAGrayMatchesCopy`）
-		gray = imaging.RGBAGray(planed, img.Bounds())
-	} else {
+	// *image.RGBA なら検証用の輝度がそのまま `ConvertGray(img)` と同じ値になる
+	// （`TestRGBAGrayMatchesCopy`）
+	gray, ok := imaging.ExactGray(planed, img.Bounds())
+	if !ok {
 		gray = imaging.ConvertGray(img)
 	}
 	img = planed

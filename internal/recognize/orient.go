@@ -82,7 +82,7 @@ func defaultOrientMatcher() OrientationMatcher {
 			if err != nil {
 				continue
 			}
-			kn := NewKNN(data.Samples)
+			kn := NewFastKNN(data.Samples)
 			if kn == nil {
 				continue
 			}
@@ -106,7 +106,7 @@ func OrientMatcherFrom(r io.Reader, name string) (OrientationMatcher, error) {
 	if err != nil {
 		return nil, err
 	}
-	kn := NewKNN(data.Samples)
+	kn := NewFastKNN(data.Samples)
 	if kn == nil {
 		return nil, fmt.Errorf("向き照合データが空です")
 	}

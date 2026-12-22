@@ -213,3 +213,52 @@ func TestRecognizeMatchesSeparate(t *testing.T) {
 		t.Errorf("分けた経路と %d マス食い違う", diff)
 	}
 }
+
+// 足切り用の控えを持つ k-NN（`NewFastKNN`）が、持たない k-NN と同じ答え（距離・確信度は
+// ビット単位）を返すこと。同じサンプルへの距離 0・同じ距離の相手も混ぜる。
+func TestFastKNNMatchesPlain(t *testing.T) {
+	rng := rand.New(rand.NewSource(11))
+	for name, img := range testutil.ImageVariants(t) {
+		br := region.BoardRegionFromRect(0, 0, testutil.Cell*9, testutil.Cell*9)
+		plain := randomKNN(t, img, br, rng)
+		samples := append(append([]TrainingSample{}, plain.pieces...), plain.empties...)
+		for _, s := range plain.pieces[:20] { // 同じ入力に違う駒種
+			samples = append(samples, TrainingSample{Input: s.Input, Label: (s.Label + 1) % ClassEmpty})
+		}
+		plain = NewKNN(samples)
+		fast := NewFastKNN(samples)
+		if fast.fastPieces == nil || plain.fastPieces != nil {
+			t.Fatal("控えの有無が逆")
+		}
+		for r := 0; r < 9; r++ {
+			for c := 0; c < 9; c++ {
+				cell := br.ExtractCell(img, r, c)
+				rot := imaging.Rotate180(cell)
+				if a, b := plain.PieceDistance(cell), fast.PieceDistance(cell); math.Float64bits(a) != math.Float64bits(b) {
+					t.Fatalf("%s (%d,%d): PieceDistance %v, want %v", name, r, c, b, a)
+				}
+				for _, guess := range []bool{false, true} {
+					d1, t1 := plain.matchPiece(cell, rot, guess)
+					d2, t2 := fast.matchPiece(cell, rot, guess)
+					if d1 != d2 || t1 != t2 {
+						t.Fatalf("%s (%d,%d): matchPiece %v/%+v, want %v/%+v", name, r, c, d2, t2, d1, t1)
+					}
+				}
+				full := [2][]float64{CellToInputFull(cell), CellToInputFull(rot)}
+				for _, limit := range []float64{emptyDistCap, math.Inf(1)} {
+					if a, b := plain.nearestEmpty(full, limit), fast.nearestEmpty(full, limit); math.Float64bits(a) != math.Float64bits(b) {
+						t.Fatalf("%s (%d,%d): nearestEmpty %v, want %v", name, r, c, b, a)
+					}
+				}
+				c1, p1 := plain.Predict(cell)
+				c2, p2 := fast.Predict(cell)
+				if c1 != c2 || math.Float64bits(p1) != math.Float64bits(p2) {
+					t.Fatalf("%s (%d,%d): Predict %d/%v, want %d/%v", name, r, c, c2, p2, c1, p1)
+				}
+			}
+		}
+	}
+	if NewFastKNN(nil) != nil {
+		t.Error("サンプルが空なら nil のはず")
+	}
+}

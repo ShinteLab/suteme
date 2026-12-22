@@ -417,3 +417,124 @@ func TestDetectBoardDeterministic(t *testing.T) {
 		}
 	}
 }
+
+// lineContrastNaive は旧 `lineProber.sample`（1 画素ごとに範囲を確かめて読む）。
+func lineContrastNaive(p *lineProber, horiz bool, line, t int) (float64, bool) {
+	pos, pitch := p.xs[line], p.pw
+	if horiz {
+		pos, pitch = p.ys[line], p.ph
+	}
+	win := maxInt(2, int(math.Round(pitch*visScanWin)))
+	k := maxInt(2, int(math.Round(pitch*visLineHalf)))
+	side := maxInt(3, int(math.Round(pitch*visSideWidth)))
+	at := func(d int) (int, bool) {
+		q := image.Pt(pos+d, t)
+		if horiz {
+			q = image.Pt(t, pos+d)
+		}
+		if !q.In(p.g.Bounds()) {
+			return 0, false
+		}
+		return int(p.g.GrayAt(q.X, q.Y).Y), true
+	}
+	brightest := func(d0, d1 int) (int, bool) {
+		mx := -1
+		for d := d0; d <= d1; d++ {
+			if v, ok := at(d); ok && v > mx {
+				mx = v
+			}
+		}
+		return mx, mx >= 0
+	}
+	best, found := math.Inf(-1), false
+	for d := -win; d <= win; d++ {
+		v, ok := at(d)
+		if !ok {
+			continue
+		}
+		low, okL := brightest(d-k-side, d-k)
+		high, okH := brightest(d+k, d+k+side)
+		var bg int
+		switch {
+		case line == 0 && okH:
+			bg = high
+		case line == 9 && okL:
+			bg = low
+		case line != 0 && line != 9 && okL && okH:
+			bg = minInt(low, high)
+		default:
+			continue
+		}
+		if c := float64(bg - v); c > best {
+			best, found = c, true
+		}
+	}
+	return best, found
+}
+
+// 罫線の線の暗さ（控え）としきい値が、1 点ずつ素直に測る旧実装と同じになること。
+// 画像からはみ出す窓・控えの範囲の外の点も見る。
+func TestLineContrastMatchesNaive(t *testing.T) {
+	for name, img := range testutil.ImageVariants(t) {
+		b := img.Bounds()
+		for _, br := range []*region.BoardRegion{
+			region.BoardRegionFromRect(0, 0, testutil.Cell*9, testutil.Cell*9),
+			region.BoardRegionFromRect(-20, 10, testutil.Cell*9-15, testutil.Cell*9+30),
+			region.BoardRegionFromRect(b.Min.X, b.Min.Y, b.Max.X, b.Max.Y),
+		} {
+			p := newLineProber(imaging.ConvertGray(img), br)
+			var all []float64
+			for line := 0; line < 10; line++ {
+				for _, horiz := range []bool{true, false} {
+					from, to := p.ys[0], p.ys[9]
+					if horiz {
+						from, to = p.xs[0], p.xs[9]
+					}
+					for q := from - 5; q < to+5; q++ {
+						want, wok := lineContrastNaive(p, horiz, line, q)
+						got, ok := p.sample(horiz, line, q)
+						if ok != wok || (ok && got != want) {
+							t.Fatalf("%s %v 横=%v 線%d 点%d: %v/%v, want %v/%v", name, br.Bounds, horiz, line, q, got, ok, want, wok)
+						}
+						if wok && q >= from && q < to {
+							all = append(all, want)
+						}
+					}
+				}
+			}
+			sort.Float64s(all)
+			if want := math.Max(all[len(all)/2]*visLineFrac, visLineMin); p.lineThreshold() != want {
+				t.Errorf("%s %v: しきい値 %v, want %v", name, br.Bounds, p.lineThreshold(), want)
+			}
+		}
+	}
+}
+
+// 先に作った輝度を添えた画像でも、地色・見えないマス・遮られたマス・検出が同じになること
+// （`Recognize` が 1 回だけ作った輝度を使い回すため）。
+func TestPlanedImageSameAnswers(t *testing.T) {
+	for name, img := range testutil.ImageVariants(t) {
+		b := img.Bounds()
+		if a, p := DetectBoard(img), DetectBoard(imaging.WithGrayPlane(img, b)); (a == nil) != (p == nil) || (a != nil && *a != *p) {
+			t.Errorf("%s: 検出が変わる %v / %v", name, a, p)
+		}
+		for _, br := range []*region.BoardRegion{
+			region.BoardRegionFromRect(0, 0, testutil.Cell*9, testutil.Cell*9),
+			region.BoardRegionFromRect(-20, 10, testutil.Cell*9-15, testutil.Cell*9+30),
+		} {
+			bc := region.BoardColor(img, br)
+			for _, area := range []image.Rectangle{b, region.AroundBoard(img, br), br.Bounds} {
+				p := imaging.WithGrayPlane(img, area)
+				if got := region.BoardColor(p, br); got != bc {
+					t.Errorf("%s %v: 地色 %d, want %d", name, br.Bounds, got, bc)
+				}
+				if HiddenCellsWith(p, br, bc) != HiddenCellsWith(img, br, bc) {
+					t.Errorf("%s %v: 見えないマスが変わる", name, br.Bounds)
+				}
+				if occludedCells(p, br, bc) != occludedCells(img, br, bc) {
+					t.Errorf("%s %v: 遮られたマスが変わる", name, br.Bounds)
+				}
+			}
+		}
+	}
+}

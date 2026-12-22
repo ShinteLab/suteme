@@ -66,6 +66,22 @@ func RGBAGray(img image.Image, r image.Rectangle) *image.Gray {
 	return rgbaGrayOf(img, r)
 }
 
+// ExactGray は範囲 r の先に作った輝度を、**`GrayValue(img.At(x, y))` や `draw.Draw` で
+// `*image.Gray` へ写したものと画素単位で同じになるときだけ**返す（元の画像が `*image.RGBA`）。
+// それ以外（8bit より細かい色を返す JPEG・半透明の NRGBA）では、`RGBAGray` は 8bit への
+// 丸めが入って輝度が 1 違う画素が出るので返さない（呼び出し側は今までの読み方をする）。
+// **返した画像に書き込まないこと。**
+func ExactGray(img image.Image, r image.Rectangle) (*image.Gray, bool) {
+	p, ok := img.(*GrayPlaned)
+	if !ok || !r.In(p.Area) {
+		return nil, false
+	}
+	if _, ok := p.Image.(*image.RGBA); !ok {
+		return nil, false
+	}
+	return p.Gray.SubImage(r).(*image.Gray), true
+}
+
 func rgbaGrayOf(img image.Image, r image.Rectangle) *image.Gray {
 	g := image.NewGray(r)
 	w := r.Dx()

@@ -3,6 +3,7 @@ package region
 
 import (
 	"image"
+	"math"
 
 	"github.com/ShinteLab/suteme/internal/imaging"
 )
@@ -112,5 +113,16 @@ func BoardColor(img image.Image, br *BoardRegion) uint8 {
 	if img == nil || br == nil {
 		return 0
 	}
-	return imaging.MedianBrightnessRect(img, br.Bounds.Intersect(img.Bounds()))
+	r := br.Bounds.Intersect(img.Bounds())
+	if g, ok := imaging.ExactGray(img, r); ok {
+		return imaging.MedianGrayRect(g, r)
+	}
+	return imaging.MedianBrightnessRect(img, r)
+}
+
+// AroundBoard は画像のうち、盤の外枠から 1 マス外までの範囲。見えないマスの判定が読む範囲で、
+// マスの切り出し・検証が読む範囲もこの中に入る。
+func AroundBoard(img image.Image, br *BoardRegion) image.Rectangle {
+	pad := image.Pt(int(math.Ceil(float64(br.Bounds.Dx())/9)), int(math.Ceil(float64(br.Bounds.Dy())/9)))
+	return image.Rectangle{Min: br.Bounds.Min.Sub(pad), Max: br.Bounds.Max.Add(pad)}.Intersect(img.Bounds())
 }
