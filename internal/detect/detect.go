@@ -742,6 +742,8 @@ func pickWithSpacing(peaks []int, signal []int, count int, targetSpacing float64
 	bestSpacing := 0.0
 	bestOrigin := 0.0
 	bestSlots := make([]int, count)
+	slots := make([]int, count)
+	near := newNearestPeak(peaks)
 
 	for i := 0; i < n; i++ {
 		for j := i + 1; j < n; j++ {
@@ -766,23 +768,13 @@ func pickWithSpacing(peaks []int, signal []int, count int, targetSpacing float64
 				origin := float64(peaks[i])
 				found := 0
 				score := 0.0
-				slots := make([]int, count)
 
 				for k := 0; k < count; k++ {
 					expected := origin + float64(k)*spacing
-					bestDist := tolerance
-					bestIdx := -1
-					for idx, p := range peaks {
-						d := math.Abs(float64(p) - expected)
-						if d < bestDist {
-							bestDist = d
-							bestIdx = idx
-						}
-					}
-					if bestIdx >= 0 {
-						slots[k] = peaks[bestIdx]
+					if p, dist := near.at(expected); dist < tolerance {
+						slots[k] = p
 						found++
-						score += float64(signal[peaks[bestIdx]]) * (1 - pickTaper*bestDist/tolerance)
+						score += float64(signal[p]) * (1 - pickTaper*dist/tolerance)
 					} else {
 						slots[k] = -1
 					}
@@ -815,6 +807,55 @@ func pickWithSpacing(peaks []int, signal []int, count int, targetSpacing float64
 	}
 
 	return result, bestSpacing
+}
+
+// nearestPeak はピーク列（昇順）から、ある位置に最も近いピークを表で引く。
+//
+// **毎回すべてのピークを見て探すと、色の縞だけの画像で止まったようになる。** 投影が平らだと
+// 同じ値の並ぶ画素が全部ピークになり（800px 四方の縞で数百本）、`pickWithSpacing` がその 3 乗に
+// 比例する（_docs/performance.md「盤面検出の速さ」）。
+type nearestPeak struct {
+	peaks []int
+	// upTo[x] は位置 x 以下にあるピークの数
+	upTo []int
+}
+
+func newNearestPeak(peaks []int) nearestPeak {
+	t := nearestPeak{peaks: peaks}
+	if len(peaks) == 0 {
+		return t
+	}
+	t.upTo = make([]int, peaks[len(peaks)-1]+1)
+	k := 0
+	for x := range t.upTo {
+		for k < len(peaks) && peaks[k] <= x {
+			k++
+		}
+		t.upTo[x] = k
+	}
+	return t
+}
+
+// at は x に最も近いピークとその距離を返す（同じ距離なら手前のピーク）。
+// x はピークの位置から始まるので負にならない。ピークが無ければ距離は +Inf
+func (t nearestPeak) at(x float64) (int, float64) {
+	if len(t.peaks) == 0 {
+		return 0, math.Inf(1)
+	}
+	k := len(t.peaks)
+	if i := int(x); i < len(t.upTo) {
+		k = t.upTo[i]
+	}
+	if k == 0 {
+		return t.peaks[0], float64(t.peaks[0]) - x
+	}
+	p, d := t.peaks[k-1], x-float64(t.peaks[k-1])
+	if k < len(t.peaks) {
+		if e := float64(t.peaks[k]) - x; e < d {
+			return t.peaks[k], e
+		}
+	}
+	return p, d
 }
 
 func extendToBorders(inner []int, minBound, maxBound int, proj []int) []int {
