@@ -128,7 +128,7 @@ ikkyoku などの使う側は `suteme.X`（認識する側）と `training.X`（
 | | `recognize.go` | **盤面の認識**: 81マスを読んで盤面文字列にする（`RecognizeBoard` / `RecognizeBoardDetail`）・指定したマスだけを読む（`ReadCellsDetail`）・マスを 1 つ読む（`readCell`。どちらもこれを通る）・マスごとの記録 `CellDebug`・マスの並列化（`recognizeCells`）|
 | | `boardorient.go` | **空/先手/後手の判定**: `BoardOrient` / `ClassifyCellFor`（向きの回転照合）・分類器の「空」を照合で駒に戻す（`overturnEmpty`）|
 | | `knn.go` | **駒種認識(k-NN)**: 学習不要・最近傍 1 件で駒種を決める。現在の主認識器。1 位と 2 位の駒種の距離（`nearestTwo` / `dist2`。8bit の整数で厳密）と確信度（`pieceConf`）|
-| | `model.go` | **駒種認識(NN推論)**: gobrain `Model` の読み込み（`LoadModel` / `ReadModel`）と推論（比較用。主認識器は k-NN）|
+| | `model.go` | **駒種認識(NN推論)**: gobrain `Model` の読み込み（`LoadModel` / `ReadModel`）と推論（小さなモデルを配る使う側のための公開 API。主認識器は k-NN で、学習サーバは使わない）|
 | | `orient.go` | **向き照合データの探索**: `orient_data_v4.bin`・`SetOrientMatcher` / `OrientMatcherFrom`（NN を配る構成の穴埋め）|
 | | `feature.go` | **入力ベクトル**: マスの中央の切り出し（`CellToInput` / `SampleInput`）・勾配方向の特徴（`gradientVector`。40px・8x8 セル・9 方向 = 576 次元を 8bit の整数で持つ）|
 | | `trainingdata.go` | **学習データ**: `TrainingData` / `TrainingSample`・ファイル形式（8bit のバイナリ。`SaveTrainingData` / `LoadTrainingData` / `ReadTrainingData`）|
@@ -152,7 +152,7 @@ ikkyoku などの使う側は `suteme.X`（認識する側）と `training.X`（
 
 | ファイル | 役割 |
 |---------|------|
-| `training/training.go` | **学習パッケージ**: `Train` / `BalanceData` / `ClassDistribution` / `SaveModel` |
+| `training/training.go` | **学習パッケージ**: `Train` / `BalanceData` / `SaveModel`（NN。学習サーバは使わない）/ `ClassDistribution` |
 | `training/types_api.go` | **学習データを作る側の公開 API**: `TrainingData` / `TrainingSample` / `CellToInput` / `StripSample` / `StripInput` / `Save*` / `Load*`・`Model`（中身は internal）|
 | `training/analyze.go` | 解析タブの検出結果（エッジ画像と盤の外枠。`analyze`）|
 | `training/server.go` | **学習用Webサーバ**: `Serve(port)`・APIハンドラ・履歴管理・UI embed |
@@ -322,7 +322,7 @@ SFEN 文字列を生成 → ValidatePieces で駒数検証
 - **アクセス制御**（`training/proxy.go` / `api.go`）:「このマシンから」はこのマシンから来た接続だけ。プロキシのヘッダは
   右端からたどり、信じるのは直接の相手が localhost か `-trusted-proxy` のときだけ。ヘッダの中の localhost は
   このマシンの中を通ってきた間だけ飛ばす。削除・配布用の書き出し・設定はこのマシンからだけ（`adminOnly`）
-- 学習は `trainMu` で 1 本ずつ通す。NN（比較用）は既定で回さない
+- 学習は `trainMu` で 1 本ずつ通す。NN は学習サーバに持ち込まない（学習・比較表示とも。`_docs/recognize.md`「駒種認識 NN」）
 - 画面の URL は相対で書く（`-base` でサブパスに載せるため）。セッション画像を `no-cache` にしない
 - 画面では「先手/後手」ではなく「手前/奥」と書く。手数は「次が N 手目」と書く
 - ログは `*slog.Logger` を受け取るだけ（`training.SetLogger`）。`log.Printf` に戻さない

@@ -666,8 +666,8 @@ func appendEvalRun(run *EvalRun) error {
 
 // handleEvaluate は評価を実行して結果を保存する（ループバック限定）。
 //
-// **同期で返す。** leave-one-out を付けると局面数に比例して数分かかるが、
-// 学習（NN 込みで数十分）と同じ扱いにしてある。進捗はサーバのログに出る。
+// **同期で返す。** leave-one-out を付けると局面数に比例して数分かかる。
+// 進捗はサーバのログに出る。
 func handleEvaluate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)

@@ -1,58 +1,14 @@
 package training
 
 import (
-	"bytes"
-	"encoding/gob"
 	"encoding/json"
-	"math/rand"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"testing"
 
 	"github.com/ShinteLab/suteme/internal/recognize"
-	"github.com/goml/gobrain"
 )
-
-// TestGobrainTrainEpochwiseMatches は、gobrain の Train を 1 エポックずつ呼んでも
-// 一度に呼んだのと同じ重みになることを確かめる（TrainWithProgress の前提）
-func TestGobrainTrainEpochwiseMatches(t *testing.T) {
-	r := rand.New(rand.NewSource(1))
-	patterns := make([][][]float64, 20)
-	for i := range patterns {
-		in := make([]float64, 8)
-		for k := range in {
-			in[k] = r.Float64()*2 - 1
-		}
-		out := make([]float64, 3)
-		out[r.Intn(3)] = 1
-		patterns[i] = [][]float64{in, out}
-	}
-
-	a := &gobrain.FeedForward{}
-	a.Init(8, 4, 3)
-	// 重みの初期値は乱数なので、同じ状態の網をもう 1 つ写して作る
-	var buf bytes.Buffer
-	if err := gob.NewEncoder(&buf).Encode(a); err != nil {
-		t.Fatal(err)
-	}
-	b := &gobrain.FeedForward{}
-	if err := gob.NewDecoder(&buf).Decode(b); err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(a, b) {
-		t.Fatal("写した網が元と違う")
-	}
-
-	const epochs = 7
-	a.Train(patterns, epochs, 0.2, 0.5, false)
-	for range epochs {
-		b.Train(patterns, 1, 0.2, 0.5, false)
-	}
-	if !reflect.DeepEqual(a, b) {
-		t.Error("1 エポックずつ学習した網が、一度に学習した網と違う")
-	}
-}
 
 // samplesFromEntriesSequential は並列にする前の作り方（1 局面ずつ順に）
 func samplesFromEntriesSequential(ids []string, byID map[string]HistoryEntry) ([]entryResult, []recognize.TrainingSample) {

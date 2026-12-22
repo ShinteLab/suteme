@@ -160,11 +160,7 @@ func saveHistoryFile(h *HistoryData) {
 var (
 	sessions = make(map[string]*session)
 	mu       sync.RWMutex
-	model    *recognize.Model
 	knn      *recognize.KNN
-	// nnStale: 学習データを更新したのに gobrain NN を学習し直していない状態。
-	// 比較用 SFEN（sfen_nn）が古いモデルの出力であることを画面に出すために持つ
-	nnStale bool
 	// 入力ベクトルの表現を変えたらファイル名の版を上げる。MergeSamples は
 	// 入力の内容でマージするので、表現の違うサンプルを同じファイルに混ぜると
 	// 古いものが消えずに残り続ける。
@@ -173,27 +169,20 @@ var (
 	//   混入しているため使用しない）
 	// **v3 の JSON は内容としては v4 と同じなので読み込みだけ受け付ける**
 	// （loadExistingTrainingData）。書き出しは常に dataFile。
-	dataFile  = recognize.DefaultDataFile
-	modelFile = recognize.DefaultModelFile
+	dataFile = recognize.DefaultDataFile
 	// stripFile は盤の縁の帯の教師データ。**駒種の学習データとは別**
 	stripFile = detect.DefaultStripFile
 	// orientFile は向きの回転照合だけを担う間引きデータ（配布用。training/orient.go）
 	orientFile = recognize.DefaultOrientFile
-	modelLock  sync.RWMutex
+	modelLock  sync.RWMutex // knn を守る
 	historyMu  sync.RWMutex
 	// trainMu は学習データ（training_data・帯・向き照合）の読み込み → マージ → 保存を 1 本ずつ通す。
 	// 配布用の書き出しもこれを持つ（作り直している途中の組み合わせを書き出さない）
 	trainMu sync.Mutex
-	// nnMu は NN の学習を 1 本だけにする（数分〜数十分かかるので trainMu とは分ける）
-	nnMu sync.Mutex
-	// dataGen は学習データを保存した回数（modelLock で守る）。NN の学習中に学習データが
-	// 更新されたかを見て、できたモデルが古いかを決める
-	dataGen uint64
 )
 
 // Serve はラベリング・学習用のWebサーバを起動する
-// 起動時にカレントディレクトリの学習データ（recognize.DefaultDataFile）と
-// NN モデル（recognize.DefaultModelFile）を自動ロードする。
+// 起動時にカレントディレクトリの学習データ（recognize.DefaultDataFile）を自動ロードする。
 // **ファイル名を直に書かないこと**（版が上がると嘘になる）
 //
 // 全インターフェースで "/" に載せる。待ち受けるアドレスや置き場所を選ぶなら ServeWith。
@@ -272,15 +261,6 @@ func ServeWith(o ServeOptions) error {
 	// （まだ温まっていなければ、学習がその場で計算するだけ）
 	go warmStripCache()
 
-	// 起動時に保存済みモデルを読み込む
-	if m, err := recognize.LoadModel(modelFile); err == nil {
-		model = m
-		// NN は既定では学習し直さないので、前回の起動より前に置き去りになっている
-		// ことがある。学習データより古ければ比較用 SFEN に断りを出す
-		nnStale = olderThan(modelFile, dataPath)
-		logger().Info("Loaded model", "file", modelFile, "stale", nnStale)
-	}
-
 	mux := http.NewServeMux()
 	staticFS, _ := fs.Sub(static, "static")
 	mux.Handle("/", http.FileServer(http.FS(staticFS)))
@@ -347,29 +327,12 @@ func loadExistingTrainingData() (*recognize.TrainingData, string) {
 	return nil, ""
 }
 
-// olderThan は a の更新時刻が b より古いかを返す。どちらかが読めなければ false
-func olderThan(a, b string) bool {
-	fa, err := os.Stat(a)
-	if err != nil {
-		return false
-	}
-	fb, err := os.Stat(b)
-	if err != nil {
-		return false
-	}
-	return fa.ModTime().Before(fb.ModTime())
-}
-
-// currentPredictor は使用する推論器を返す（k-NN 優先、なければ gobrain NN）
-// どちらも無い場合は nil
+// currentPredictor は学習データから作った k-NN を返す。学習データが無ければ nil
 func currentPredictor() recognize.Predictor {
 	modelLock.RLock()
 	defer modelLock.RUnlock()
 	if knn != nil {
 		return knn
-	}
-	if model != nil {
-		return model
 	}
 	return nil
 }
@@ -1074,10 +1037,6 @@ func handleTrainHistory(w http.ResponseWriter, r *http.Request) {
 
 	var req struct {
 		IDs []string `json:"ids"`
-		// NN: gobrain NN も学習し直すか。**既定は false。**
-		// 主認識器の k-NN は生データから即再構築されるので、通常は要らない。
-		// 詳細は trainAndSave のコメント
-		NN bool `json:"nn"`
 		// Job は画面が付ける印。学習の間 `/api/trainprogress?job=…` で進み具合を読む
 		Job string `json:"job"`
 	}
@@ -1105,7 +1064,7 @@ func handleTrainHistory(w http.ResponseWriter, r *http.Request) {
 
 	logger().Info("Training from history entries",
 		"entries", len(req.IDs), "pieces", len(fresh)-countEmpty(fresh), "empty", countEmpty(fresh))
-	res, err := trainAndSave(fresh, req.NN, job)
+	res, err := trainAndSave(fresh, job)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -1386,80 +1345,11 @@ func samplesFromRegion(img image.Image, br *region.BoardRegion, board string, wi
 // trainAndSave は既存の学習データに fresh をマージして学習データ・k-NN を更新する。
 // 戻り値はそのまま JSON で返せる形。
 //
-// **gobrain NN の学習は trainNN が真のときだけ行う（既定は行わない）。**
-// 主認識器は k-NN（`currentPredictor` が優先）で、生データから即座に組み直せる。
-// 一方 NN の学習は「選んだ局面数」ではなく**累積した全サンプル数**に比例し、
-// しかも 300 エポック固定なので、1 局だけ選んでも全量を学習し直す。
-// 実測で 1 パターン×1 エポック = 257µs、7000 サンプルで 9 分、
-// 16605 サンプル（41局面）で 21 分。局面を足すほど線形に伸びる。
-// その 9 分で作られる NN は /api/recognize の比較用 SFEN（sfen_nn）にしか
-// 使われないので、既定から外して明示的に回す形にしてある。
-//
 // **同時に呼ばれても学習データを失わない。** 学習データの読み込み → マージ → 保存と、
-// それに続く k-NN・帯・向き照合の作り直しは `trainMu` で 1 本ずつ通す（`mergeTrainingData`）。
+// それに続く k-NN・帯・向き照合の作り直しは `trainMu` で 1 本ずつ通す。
 // ロックが無いと、2 人（タブ 2 つでも）が同時に「学習」を押したとき、後から保存したほうが
 // 先に保存したほうのサンプルを上書きして消していた。
-// NN の学習は数分〜数十分かかるので `trainMu` の外で回し、**同時に回すのは 1 本だけ**（`nnMu`）。
-// 回っている間に NN を頼まれたら、学習データの更新だけをして NN は飛ばす（`nn_busy`）
-func trainAndSave(fresh []recognize.TrainingSample, trainNN bool, job *trainJob) (map[string]interface{}, error) {
-	data, gen, res, err := mergeTrainingData(fresh, job)
-	if err != nil {
-		return nil, err
-	}
-	res["nn"] = trainNN
-
-	// 回さない・回せないときは、既存の NN モデルが学習データより古くなる
-	skipNN := func() (map[string]interface{}, error) {
-		// **既存の NN モデルは残るが、学習データより古くなる。**
-		// 比較用 SFEN を「今の学習データの NN」だと誤読させないための印
-		modelLock.Lock()
-		nnStale = model != nil
-		res["nn_stale"] = nnStale
-		modelLock.Unlock()
-		// 画面にファイル名を出すのはここから渡す。
-		// **UI 側に名前を書かないこと**（版が上がると嘘になる。実際
-		// v6 になっても「model_v3.json は古いままです」と出ていた）
-		res["model_file"] = modelFile
-		return res, nil
-	}
-	if !trainNN {
-		logger().Info("Training data updated, NN training skipped", "samples", len(data.Samples))
-		return skipNN()
-	}
-	if !nnMu.TryLock() {
-		res["nn_busy"] = true
-		logger().Info("Training data updated, NN training already running", "samples", len(data.Samples))
-		return skipNN()
-	}
-	defer nnMu.Unlock()
-
-	// クラスバランス調整してから学習
-	balanced := BalanceData(data.Samples)
-	res["balanced"] = len(balanced)
-	res["distribution"] = ClassDistribution(balanced)
-	logger().Info("Training", "raw", len(data.Samples), "balanced", len(balanced))
-
-	job.setPhase(phaseNN, nnEpochs)
-	m := TrainWithProgress(&recognize.TrainingData{Samples: balanced}, func(int) { job.step() })
-	SaveModel(modelFile, m)
-
-	modelLock.Lock()
-	model = m
-	// 学習している間に別の学習が学習データを更新していれば、このモデルはもう古い
-	nnStale = gen != dataGen
-	res["nn_stale"] = nnStale
-	modelLock.Unlock()
-	res["model_file"] = modelFile
-
-	logger().Info("Training complete, model saved", "file", modelFile)
-
-	return res, nil
-}
-
-// mergeTrainingData は既存の学習データに fresh をマージして保存し、k-NN・帯・向き照合を作り直す。
-// **`trainMu` を持ったまま全部を通す**（trainAndSave）。戻り値は保存した学習データ・
-// その世代（`dataGen`）・画面に返す結果
-func mergeTrainingData(fresh []recognize.TrainingSample, job *trainJob) (*recognize.TrainingData, uint64, map[string]interface{}, error) {
+func trainAndSave(fresh []recognize.TrainingSample, job *trainJob) (map[string]interface{}, error) {
 	job.setPhase(phaseWait, 0) // 別の人の学習が書いている間は待つ
 	trainMu.Lock()
 	defer trainMu.Unlock()
@@ -1491,13 +1381,13 @@ func mergeTrainingData(fresh []recognize.TrainingSample, job *trainJob) (*recogn
 	}
 
 	if len(data.Samples) == 0 {
-		return nil, 0, nil, fmt.Errorf("学習データがありません")
+		return nil, fmt.Errorf("学習データがありません")
 	}
 
 	// 学習データを保存（生データ全件）。**これに失敗したら先へ進まない。**
 	// ラベル付けした正解が消えたのに「学習完了」と出るのが一番まずい
 	if err := recognize.SaveTrainingData(dataFile, &data); err != nil {
-		return nil, 0, nil, fmt.Errorf("学習データを保存できませんでした: %w", err)
+		return nil, fmt.Errorf("学習データを保存できませんでした: %w", err)
 	}
 
 	// k-NN は生データから即再構築（学習不要）
@@ -1506,8 +1396,6 @@ func mergeTrainingData(fresh []recognize.TrainingSample, job *trainJob) (*recogn
 	if kn != nil {
 		knn = kn
 	}
-	dataGen++
-	gen := dataGen
 	modelLock.Unlock()
 
 	// 盤の縁の帯（1マス滑りの判定器）も作り直す。
@@ -1526,7 +1414,7 @@ func mergeTrainingData(fresh []recognize.TrainingSample, job *trainJob) (*recogn
 
 	// 向きの回転照合だけを担う間引きデータも作り直す（配布用）。
 	// **学習データの部分集合を抜くだけなので数十 ms。**
-	// ここが古いと、NN を配った先だけ向きが古い盤で照合されることになる
+	// ここが古いと、向き照合だけを配った先が古い盤で照合することになる
 	job.setPhase(phaseOrient, 0)
 	orientCount, err := rebuildOrientData(data.Samples)
 	if err != nil {
@@ -1534,16 +1422,17 @@ func mergeTrainingData(fresh []recognize.TrainingSample, job *trainJob) (*recogn
 		logger().Warn("Orient data rebuild failed", "err", err)
 	}
 
+	logger().Info("Training data updated", "samples", len(data.Samples))
+
 	res := map[string]interface{}{
-		"status":     "ok",
-		"samples":    len(data.Samples),
-		"strips":     stripCount,
-		"orient":     orientCount,
-		"duplicates": duplicates,
-		// 分布は生データから出す。NN を回さない場合も学習データの中身は見たい
+		"status":       "ok",
+		"samples":      len(data.Samples),
+		"strips":       stripCount,
+		"orient":       orientCount,
+		"duplicates":   duplicates,
 		"distribution": ClassDistribution(data.Samples),
 	}
-	return &data, gen, res, nil
+	return res, nil
 }
 
 // filterByInputSize は入力長が合わないサンプルを取り除き、除いた件数を返す
@@ -1557,7 +1446,7 @@ func filterByInputSize(samples []recognize.TrainingSample) ([]recognize.Training
 	return valid, len(samples) - len(valid)
 }
 
-// handleRecognize: 学習済みモデルで盤面を認識する
+// handleRecognize: 学習データ（k-NN）で盤面を認識する
 func handleRecognize(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
@@ -1599,23 +1488,6 @@ func handleRecognize(w http.ResponseWriter, r *http.Request) {
 		"sfen":       sfen,
 		"validation": validation,
 	}
-	// k-NN 使用時、gobrain モデルもあれば比較用に NN の結果も返す
-	modelLock.RLock()
-	usingKNN := knn != nil
-	nnModel := model
-	stale := nnStale
-	modelLock.RUnlock()
-	if usingKNN {
-		resp["engine"] = "knn"
-		if nnModel != nil {
-			resp["sfen_nn"] = recognize.RecognizeBoard(s.Original, s.Result.Board, nnModel)
-			// 学習データを更新したあと NN を回していないなら、この結果は古い
-			resp["nn_stale"] = stale
-		}
-	} else {
-		resp["engine"] = "nn"
-	}
-
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(resp)
 }

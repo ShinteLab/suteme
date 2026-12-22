@@ -17,20 +17,10 @@ import (
 	"github.com/goml/gobrain"
 )
 
-// Train は学習データから gobrain FeedForward モデルを訓練する
+// Train は学習データから gobrain FeedForward モデルを訓練する。
+// 学習サーバは使わない（認識は k-NN）。小さなモデルを作って配る使う側のための公開 API。
+// 時間は全サンプル数に比例する（_docs/recognize.md「駒種認識 NN」）
 func Train(data *recognize.TrainingData) *recognize.Model {
-	return TrainWithProgress(data, nil)
-}
-
-// nnEpochs は NN の学習のエポック数
-const nnEpochs = 300
-
-// TrainWithProgress は Train と同じ学習を、エポックが終わるたびに epoch(1..nnEpochs) を呼びながら行う。
-// NN の学習は数十分かかるので、画面に何エポック目かを出すため。
-// **gobrain の Train を 1 エポックずつ呼ぶのは 300 エポックを一度に呼ぶのと同じ**
-// （中身はエポックの数だけ全パターンを順に流す for ループで、呼び出しをまたぐ状態は
-// 重みとモメンタムだけ＝どちらも FeedForward に残る）
-func TrainWithProgress(data *recognize.TrainingData, epoch func(int)) *recognize.Model {
 	if len(data.Samples) == 0 {
 		return nil
 	}
@@ -52,12 +42,7 @@ func TrainWithProgress(data *recognize.TrainingData, epoch func(int)) *recognize
 		patterns[i] = [][]float64{recognize.InputFloats(s.Input), output}
 	}
 
-	for i := range nnEpochs {
-		ff.Train(patterns, 1, 0.2, 0.5, false)
-		if epoch != nil {
-			epoch(i + 1)
-		}
-	}
+	ff.Train(patterns, 300, 0.2, 0.5, false)
 
 	return &recognize.Model{NN: ff}
 }

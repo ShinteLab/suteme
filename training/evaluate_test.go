@@ -230,12 +230,12 @@ func TestRunEvaluationSkipsIncomplete(t *testing.T) {
 
 	// 推論器が無ければそもそも測れない
 	modelLock.Lock()
-	savedKNN, savedModel := knn, model
-	knn, model = nil, nil
+	savedKNN := knn
+	knn = nil
 	modelLock.Unlock()
 	t.Cleanup(func() {
 		modelLock.Lock()
-		knn, model = savedKNN, savedModel
+		knn = savedKNN
 		modelLock.Unlock()
 	})
 	if _, err := runEvaluation(nil, "", false); err == nil ||
