@@ -3,7 +3,6 @@ package training
 import (
 	"fmt"
 	"image"
-	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -111,13 +110,7 @@ func TestEmptiedDump(t *testing.T) {
 			if kn == nil {
 				return
 			}
-			var empties []recognize.TrainingSample
-			for _, s := range train {
-				if s.Label == recognize.ClassEmpty {
-					empties = append(empties, s)
-				}
-			}
-			rows[i] = dumpEmptiedBoard(mode, k, tg, kn, empties, rawRect)
+			rows[i] = dumpEmptiedBoard(mode, k, tg, kn, rawRect)
 		}(i, tg)
 	}
 	wg.Wait()
@@ -133,7 +126,7 @@ func TestEmptiedDump(t *testing.T) {
 	t.Logf("%d 局面を書き出し: %s", len(targets), out)
 }
 
-func dumpEmptiedBoard(mode, key string, tg *evalTarget, kn *recognize.KNN, empties []recognize.TrainingSample, rawRect bool) string {
+func dumpEmptiedBoard(mode, key string, tg *evalTarget, kn *recognize.KNN, rawRect bool) string {
 	s := tg.snap
 	if rawRect {
 		b := tg.rect
@@ -145,7 +138,7 @@ func dumpEmptiedBoard(mode, key string, tg *evalTarget, kn *recognize.KNN, empti
 	}
 	_ = err
 	br := region.BoardRegionFromRect(s.Min.X, s.Min.Y, s.Max.X, s.Max.Y)
-	norm := float64(2 * recognize.InputSize)
+	const norm = recognize.EmptyDistNorm
 	var sb strings.Builder
 	for _, cd := range r.Debug.Cells {
 		want := tg.want[cd.Row][cd.Col]
@@ -168,15 +161,8 @@ func dumpEmptiedBoard(mode, key string, tg *evalTarget, kn *recognize.KNN, empti
 		rot := imaging.Rotate180(cell)
 		up := kn.PieceDistance(cell) / norm
 		down := kn.PieceDistance(rot) / norm
-		full := [2][]float64{recognize.CellToInputFull(cell), recognize.CellToInputFull(rot)}
-		best := math.Inf(1)
-		for _, e := range empties {
-			for _, in := range full {
-				if d := dist2Limit(in, e.Input, best); d < best {
-					best = d
-				}
-			}
-		}
+		full := [2][]uint8{recognize.CellToInputFull(cell), recognize.CellToInputFull(rot)}
+		best := recognize.NearestEmpty(kn, full)
 		ncell, pre := cell, ""
 		if down < up {
 			ncell, pre = rot, "-"
@@ -205,16 +191,3 @@ func sfenToGridLabel(p string) string {
 }
 
 func csvSafe(s string) string { return strings.NewReplacer(",", "_", "\n", " ").Replace(s) }
-
-// dist2Limit は 2 乗距離（limit を超えたら打ち切って +Inf）。
-func dist2Limit(a, b []float64, limit float64) float64 {
-	d := 0.0
-	for j := range a {
-		x := a[j] - b[j]
-		d += x * x
-		if j&31 == 31 && d >= limit {
-			return math.Inf(1)
-		}
-	}
-	return d
-}

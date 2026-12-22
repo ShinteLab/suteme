@@ -12,7 +12,7 @@ import (
 // TestMain は向き照合データの自動探索を止める。
 //
 // **カレントにファイルがあるかで結果が変わってはいけない。**
-// データ用テストはリポジトリの根（`orient_data_v3.bin` が置かれる場所）へ
+// データ用テストはリポジトリの根（`orient_data_v4.bin` が置かれる場所）へ
 // 移動して走るので、止めておかないと環境で数字が動く。
 // 評価は k-NN で測っており、k-NN は自分で `OrientationMatcher` を実装しているので
 // この既定は評価の数字には影響しない。
@@ -30,15 +30,15 @@ func TestBuildOrientDataThins(t *testing.T) {
 	var samples []recognize.TrainingSample
 	// 歩を 100 件（0..99 を先頭の値に入れて、どれが選ばれたか分かるようにする）
 	for i := 0; i < 100; i++ {
-		samples = append(samples, sample(0, float64(i)))
+		samples = append(samples, sample(0, i))
 	}
 	// 香は 3 件だけ
 	for i := 0; i < 3; i++ {
-		samples = append(samples, sample(1, float64(1000+i)))
+		samples = append(samples, sample(1, 1000+i))
 	}
 	// 空は 50 件
 	for i := 0; i < 50; i++ {
-		samples = append(samples, sample(recognize.ClassEmpty, float64(2000+i)))
+		samples = append(samples, sample(recognize.ClassEmpty, 2000+i))
 	}
 
 	got := BuildOrientData(samples, 10)
@@ -58,16 +58,15 @@ func TestBuildOrientDataThins(t *testing.T) {
 	}
 
 	// 等間隔＝先頭 10 件に固まっていないこと
-	var first float64 = -1
-	var last float64
+	first, last := -1, 0
 	for _, s := range got {
 		if s.Label != 0 {
 			continue
 		}
 		if first < 0 {
-			first = s.Input[0]
+			first = int(s.Input[0])
 		}
-		last = s.Input[0]
+		last = int(s.Input[0])
 	}
 	if first != 0 {
 		t.Errorf("先頭のサンプルが入っていない（first=%v）", first)
@@ -93,7 +92,7 @@ func TestBuildOrientDataThins(t *testing.T) {
 func TestOrientMatcherFillsInForNN(t *testing.T) {
 	var samples []recognize.TrainingSample
 	for i := 0; i < 4; i++ {
-		samples = append(samples, sample(i%2, float64(i)))
+		samples = append(samples, sample(i%2, i))
 	}
 	kn := recognize.NewKNN(samples)
 	if _, ok := interface{}(kn).(recognize.OrientationMatcher); !ok {

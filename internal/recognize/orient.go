@@ -10,7 +10,7 @@ import (
 
 // 向きの回転照合だけを担う小さなデータ（配布用）。
 //
-// **駒種を NN（`model_v10.json`）で読む構成のための穴埋め。**
+// **駒種を NN（`model_v11.json`）で読む構成のための穴埋め。**
 // 向きは `OrientationMatcher`（＝駒サンプルへの最近傍距離）で決めるが、
 // **これを実装しているのは `*KNN` だけ**で、gobrain の `*Model` は持たない。
 // 実装が無ければ分類器の幅プロファイルに落ちるので、実測（30局面・
@@ -20,13 +20,13 @@ import (
 // 推論するため）ので、駒種違いも 27 → 189 件に増える。
 //
 // 一方で照合に要るのは「駒サンプルへの最近傍距離」だけなので、
-// **学習データ全件（114MB）は要らない**。クラスごとに間引いたものがあれば足りる。
+// **学習データ全件は要らない**。クラスごとに間引いたものがあれば足りる。
 // 作るのは `training.BuildOrientData`、使うのはここ。
 //
 // **形式は学習データと同じ**（`SaveTrainingData` / `LoadTrainingData`）。
 // 中身が「駒サンプルの部分集合」そのものなので、別の形式にする理由が無い。
 // 取り違えないようファイル名で分ける。
-const DefaultOrientFile = "orient_data_v3.bin"
+const DefaultOrientFile = "orient_data_v4.bin"
 
 var (
 	orientOnce sync.Once
@@ -82,7 +82,7 @@ func defaultOrientMatcher() OrientationMatcher {
 			if err != nil {
 				continue
 			}
-			kn := NewFastKNN(data.Samples)
+			kn := NewKNN(data.Samples)
 			if kn == nil {
 				continue
 			}
@@ -106,7 +106,7 @@ func OrientMatcherFrom(r io.Reader, name string) (OrientationMatcher, error) {
 	if err != nil {
 		return nil, err
 	}
-	kn := NewFastKNN(data.Samples)
+	kn := NewKNN(data.Samples)
 	if kn == nil {
 		return nil, fmt.Errorf("向き照合データが空です")
 	}

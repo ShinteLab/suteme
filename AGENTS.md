@@ -127,12 +127,11 @@ ikkyoku などの使う側は `suteme.X`（認識する側）と `training.X`（
 | `internal/recognize`（認識） | `predictor.go` | **推論器の約束と読み込み**: `Predictor` / `OrientationMatcher` / `ConcurrentPredictor`・素性 `PredictorDebug`・`LoadPredictor` / `PredictorFrom`・学習データのファイル名（`DefaultDataFile` ほか）|
 | | `recognize.go` | **盤面の認識**: 81マスを読んで盤面文字列にする（`RecognizeBoard` / `RecognizeBoardDetail`）・指定したマスだけを読む（`ReadCellsDetail`）・マスを 1 つ読む（`readCell`。どちらもこれを通る）・マスごとの記録 `CellDebug`・マスの並列化（`recognizeCells`）|
 | | `boardorient.go` | **空/先手/後手の判定**: `BoardOrient` / `ClassifyCellFor`（向きの回転照合）・分類器の「空」を照合で駒に戻す（`overturnEmpty`）|
-| | `knn.go` | **駒種認識(k-NN)**: 学習不要・最近傍 1 件で駒種を決める。現在の主認識器。1 位と 2 位の駒種の距離（`nearestTwo` / `dist2`）と確信度（`pieceConf`）|
-| | `knnfilter.go` | **k-NN の足切り**: 連続した float32 の控え（`distFilter`）で確実に遠いサンプルを捨てる。持つのは `NewFastKNN` で作った k-NN だけ（答えは `NewKNN` と同じ）|
+| | `knn.go` | **駒種認識(k-NN)**: 学習不要・最近傍 1 件で駒種を決める。現在の主認識器。1 位と 2 位の駒種の距離（`nearestTwo` / `dist2`。8bit の整数で厳密）と確信度（`pieceConf`）|
 | | `model.go` | **駒種認識(NN推論)**: gobrain `Model` の読み込み（`LoadModel` / `ReadModel`）と推論（比較用。主認識器は k-NN）|
-| | `orient.go` | **向き照合データの探索**: `orient_data_v3.bin`・`SetOrientMatcher` / `OrientMatcherFrom`（NN を配る構成の穴埋め）|
-| | `feature.go` | **入力ベクトル**: マスの中央の切り出し（`CellToInput` / `SampleInput`）・勾配方向の特徴（`gradientVector`。40px・8x8 セル・9 方向 = 576 次元）|
-| | `trainingdata.go` | **学習データ**: `TrainingData` / `TrainingSample`・ファイル形式（v4 バイナリ。`SaveTrainingData` / `LoadTrainingData` / `ReadTrainingData`）|
+| | `orient.go` | **向き照合データの探索**: `orient_data_v4.bin`・`SetOrientMatcher` / `OrientMatcherFrom`（NN を配る構成の穴埋め）|
+| | `feature.go` | **入力ベクトル**: マスの中央の切り出し（`CellToInput` / `SampleInput`）・勾配方向の特徴（`gradientVector`。40px・8x8 セル・9 方向 = 576 次元を 8bit の整数で持つ）|
+| | `trainingdata.go` | **学習データ**: `TrainingData` / `TrainingSample`・ファイル形式（8bit のバイナリ。`SaveTrainingData` / `LoadTrainingData` / `ReadTrainingData`）|
 | | `label.go` | **クラスとラベル**: 駒種 14 + 空のクラス番号・`LabelToClass` / `ClassToLabel`・`InputSize` / `NumClasses` |
 | `internal/classify`（分類） | `classify.go` | **空/先手/後手の分類**: 画像処理のみ（学習不要）・`BoardEmptyCover`・マスの局所地色 `cellBoardColor` |
 | `internal/detect`（検出） | `detect.go` | **盤面検出**: エッジ投影 → ピーク検出 → 等間隔の 10 本 → 外枠の微調整・1マス滑りの戻し（`DetectBoard`）・検出の信頼度の下限 `MinBoardConfidence` |
@@ -144,6 +143,7 @@ ikkyoku などの使う側は `suteme.X`（認識する側）と `training.X`（
 | `internal/region`（盤の外枠） | `region.go` | **盤の外枠とマス割り**: `BoardRegion` / `BoardRegionFromRect`・マスの切り出し `ExtractCell`（余白は盤の外枠で切る）・盤の地色 `BoardColor` |
 | `internal/imaging`（下回り） | `imaging.go` | グレースケール変換・`BoxBlur`（分離＋窓和）・Sobel・`Rotate180`・面積平均の縮小（`ResizeGray`）・輝度の中央値 |
 | | `grayplane.go` | **盤の範囲の輝度を先に作る**: `WithGrayPlane`（切り出し・検証・地色・見えないマスが同じ輝度を読む）・`ExactGray`（元の読み方と値が同じときだけ使う口）・`ParallelFor` |
+| | `cell.go` | **マスの切り出し画像** `Cell`（余白を除いた本当のマスの範囲 `Inner` を添える）・`SubImage` |
 | | `draw.go` | 画像の複製（`CloneRGBA`）|
 | `internal/fileio`（下回り） | `fileio.go` | **ファイル表現の下回り**: float32 への丸め（`Quantize`）・`AsPeeker` |
 | `internal/testutil`（テスト専用） | `data.go` / `board.go` / `blur.go` / `stub.go` | 保存済み局面の読み込み（`FindDataDir` / `LoadSavedBoards` / `MapSavedBoards`。`data/` はモジュールのルートから引く）・合成盤面（`MakeBoardImage`）・`BoxBlur` の素直な実装・推論器の代役 |
@@ -288,8 +288,8 @@ SFEN 文字列を生成 → ValidatePieces で駒数検証
 - 空の判定の上限（`emptyMatchMax`）を外して距離の比較だけにしない（初めて見る盤の駒が空に飲まれる）
 - 分類器の空判定の境目は盤ごとに引き直す（`BoardEmptyCover`）。上限 `emptyCoverHigh`(0.30) を緩めない
 - `ExtractCell` の余白は盤の外枠で切る。`cellBoardColor` を余白抜きで取らない
-- **使い続ける認識器は `NewFastKNN`、ホールドアウトは `NewKNN` で作る。** 足切り用の控えは全件で 235MB あるので、
-  局面ごとに k-NN を何百個も持つ評価に使うとメモリが足りなくなる（`_docs/performance.md`）
+- **余白を除いたマスの範囲は `imaging.Cell` の `Inner` から取る。** 外周の 32 マスは外側の余白が無いので、画像の
+  大きさから見積もると（`TrimCellPadding`）範囲がずれる。切り出しを包み直す処理を足すなら `Inner` も運ぶ（`Rotate180` のように）
 - 推論器を並列に呼んでよいかは推論器が決める（`ConcurrentPredictor`）。名乗らない推論器は逐次
 
 ### 学習データの版（`_docs/recognize.md` / `_docs/distribution.md`）
@@ -297,7 +297,7 @@ SFEN 文字列を生成 → ValidatePieces で駒数検証
 - **入力ベクトルが変わる変更をしたら `DefaultDataFile` / `DefaultModelFile` の版を上げる。** `CellToInput` /
   `ResizeGray` / `ExtractCell` / 盤面座標の決め方 / 一部のクラスだけの表現の変更も含む。`MergeSamples` は
   入力の内容で畳むので、表現の違うサンプルを混ぜると古いものが消えずに残る。帯も同じ座標から取るなら帯も作り直す
-- `CellToInput` は float32 の精度に丸める（ファイルから読んだサンプルと作り直したサンプルを `MergeSamples` が畳めるように）
+- 入力ベクトルは 8bit の整数（`gradientVector` で丸める。ファイルから読んだサンプルと作り直したサンプルを `MergeSamples` が畳めるように）
 - 学習データ・履歴は一時ファイル + rename で保存する。壊れたファイルは読み飛ばさずエラーにする
 - **学習データを配ることは、盤の画像を配るのとほぼ同じ**（並べ直せば盤の絵になる）。配布は間引いて `dist/` へ。
   データディレクトリそのものへは書かない
@@ -349,13 +349,13 @@ SFEN 文字列を生成 → ValidatePieces で駒数検証
 | 見えないマス（`visible.go` / `CellDebug.Hidden`） | [`_docs/detect.md`](_docs/detect.md) |
 | 頭が上辺を覆うと検出が 1 段ずれる（`unslipRegion` / `occludedConfidence`） | [`_docs/detect.md`](_docs/detect.md) |
 | 駒分類（`classify.go`） | [`_docs/classify.md`](_docs/classify.md) |
-| シフト不変性（`ResizeGray` + `shiftAugment`） | [`_docs/recognize.md`](_docs/recognize.md) |
+| シフト不変性（`ResizeGray` + `shiftOffsets`） | [`_docs/recognize.md`](_docs/recognize.md) |
 | 駒種認識 NN（`model.go` + `training/`） | [`_docs/recognize.md`](_docs/recognize.md) |
 | 駒種認識 k-NN（`knn.go`）— 現在の主認識器 | [`_docs/recognize.md`](_docs/recognize.md) |
 | 駒台推定・盤面検証（`komadai.go` → `core/sfen`） | [`_docs/recognize.md`](_docs/recognize.md) |
 | 認識フロー（ハイブリッド方式） | [`_docs/recognize.md`](_docs/recognize.md) |
 | 向きの回転照合（`BoardOrient` / `KNN.PieceDistance`） | [`_docs/recognize.md`](_docs/recognize.md) |
-| 照合できない推論器のための穴埋め（`orient_data_v3.bin`） | [`_docs/recognize.md`](_docs/recognize.md) |
+| 照合できない推論器のための穴埋め（`orient_data_v4.bin`） | [`_docs/recognize.md`](_docs/recognize.md) |
 | 188 局面で 600 秒に収まらなくなった（2026-09-13） | [`_docs/performance.md`](_docs/performance.md) |
 | 学習の速さ（1 局面 40s → 0.7s） | [`_docs/performance.md`](_docs/performance.md) |
 | 全件学習（252 局面 37s → 5s）と進み具合（2026-12-06） | [`_docs/performance.md`](_docs/performance.md) |

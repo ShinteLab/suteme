@@ -245,7 +245,7 @@ func TestRunEvaluationSkipsIncomplete(t *testing.T) {
 
 	modelLock.Lock()
 	knn = recognize.NewKNN([]recognize.TrainingSample{
-		{Input: make([]float64, recognize.InputSize), Label: recognize.ClassEmpty},
+		{Input: make([]uint8, recognize.InputSize), Label: recognize.ClassEmpty},
 	})
 	modelLock.Unlock()
 
@@ -299,7 +299,7 @@ func TestEvalGroupsDetectBySource(t *testing.T) {
 	modelLock.Lock()
 	saved := knn
 	knn = recognize.NewKNN([]recognize.TrainingSample{
-		{Input: make([]float64, recognize.InputSize), Label: recognize.ClassEmpty},
+		{Input: make([]uint8, recognize.InputSize), Label: recognize.ClassEmpty},
 	})
 	modelLock.Unlock()
 	t.Cleanup(func() {

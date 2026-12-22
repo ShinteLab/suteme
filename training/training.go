@@ -6,9 +6,9 @@
 package training
 
 import (
-	"encoding/binary"
+	"bytes"
 	"encoding/json"
-	"math"
+	"hash/fnv"
 	"math/rand"
 	"os"
 	"sort"
@@ -49,7 +49,7 @@ func TrainWithProgress(data *recognize.TrainingData, epoch func(int)) *recognize
 		if s.Label >= 0 && s.Label < numClasses {
 			output[s.Label] = 1.0
 		}
-		patterns[i] = [][]float64{s.Input, output}
+		patterns[i] = [][]float64{recognize.InputFloats(s.Input), output}
 	}
 
 	for i := range nnEpochs {
@@ -145,34 +145,13 @@ func MergeSamples(groups ...[]recognize.TrainingSample) []recognize.TrainingSamp
 }
 
 // sampleKey は入力ベクトルの内容ハッシュ（FNV-1a 64bit）
-func sampleKey(input []float64) uint64 {
-	const (
-		offset64 = 14695981039346656037
-		prime64  = 1099511628211
-	)
-	h := uint64(offset64)
-	var buf [8]byte
-	for _, v := range input {
-		binary.LittleEndian.PutUint64(buf[:], math.Float64bits(v))
-		for _, b := range buf {
-			h ^= uint64(b)
-			h *= prime64
-		}
-	}
-	return h
+func sampleKey(input []uint8) uint64 {
+	h := fnv.New64a()
+	h.Write(input)
+	return h.Sum64()
 }
 
-func equalInput(a, b []float64) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
+func equalInput(a, b []uint8) bool { return bytes.Equal(a, b) }
 
 // ClassDistribution はクラスごとのサンプル数を返す
 func ClassDistribution(samples []recognize.TrainingSample) map[string]int {

@@ -13,9 +13,9 @@ func testSamples(n int) []recognize.TrainingSample {
 	rng := rand.New(rand.NewSource(1))
 	samples := make([]recognize.TrainingSample, n)
 	for i := range samples {
-		in := make([]float64, recognize.InputSize)
+		in := make([]uint8, recognize.InputSize)
 		for j := range in {
-			in[j] = rng.NormFloat64()
+			in[j] = uint8(rng.Intn(256))
 		}
 		samples[i] = recognize.TrainingSample{Input: in, Label: i % recognize.NumClasses}
 	}

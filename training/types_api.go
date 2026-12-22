@@ -27,7 +27,7 @@ type TrainingSample = recognize.TrainingSample
 const InputSize = recognize.InputSize
 
 // CellToInput はマス画像を駒種の入力ベクトルにする（先手向きに揃えたマスを渡す）。
-func CellToInput(cell image.Image) []float64 {
+func CellToInput(cell image.Image) []uint8 {
 	return recognize.CellToInput(cell)
 }
 

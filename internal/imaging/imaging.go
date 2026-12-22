@@ -9,9 +9,7 @@ import (
 )
 
 func ConvertGray(src image.Image) *image.Gray {
-	if p, ok := src.(*GrayPlaned); ok {
-		src = p.Image // 添えた輝度（`RGBAGray`）とは丸め方が違うので、元の画像から写す
-	}
+	src = unwrap(src)
 	bounds := src.Bounds()
 	gray := image.NewGray(bounds)
 	if sg, ok := src.(*image.Gray); ok {
@@ -110,6 +108,11 @@ func ClampIndex(i, n int) int {
 // Rotate180 は画像を180度回転する
 // 後手の駒を先手向きに正規化してNNに入力するために使う
 func Rotate180(src image.Image) image.Image {
+	if c, ok := src.(*Cell); ok {
+		b, in := c.Bounds(), c.Inner
+		return &Cell{Image: Rotate180(c.Image), Inner: image.Rect(
+			b.Max.X-in.Max.X, b.Max.Y-in.Max.Y, b.Max.X-in.Min.X, b.Max.Y-in.Min.Y)}
+	}
 	bounds := src.Bounds()
 	w, h := bounds.Dx(), bounds.Dy()
 	if sg, ok := src.(*image.Gray); ok {
@@ -181,6 +184,7 @@ func Sobel(src *image.Gray) *image.Gray {
 // 実測で、盤面座標を 1px ずらすだけで誤認識マスが 22 → 112（全891マス）に
 // 増えていた。面積平均なら 1px のずれは各画素の重みがわずかに動くだけになる。
 func ResizeGray(src image.Image, w, h int) *image.Gray {
+	src = unwrap(src)
 	srcBounds := src.Bounds()
 	srcW := srcBounds.Dx()
 	srcH := srcBounds.Dy()
@@ -232,6 +236,7 @@ func ResizeGray(src image.Image, w, h int) *image.Gray {
 }
 
 func MedianBrightnessRect(img image.Image, rect image.Rectangle) uint8 {
+	img = unwrap(img)
 	if rect.Empty() {
 		return 0
 	}

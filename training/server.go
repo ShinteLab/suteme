@@ -11,6 +11,7 @@ import (
 	"image/png"
 	_ "image/png"
 	"io/fs"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -252,7 +253,7 @@ func ServeWith(o ServeOptions) error {
 	// 学習データがあれば k-NN を構築（学習処理は不要）
 	data, dataPath := loadExistingTrainingData()
 	if data != nil {
-		if kn := recognize.NewFastKNN(data.Samples); kn != nil {
+		if kn := recognize.NewKNN(data.Samples); kn != nil {
 			knn = kn
 			logger().Info("Built k-NN", "samples", kn.Len(), "file", dataPath)
 		}
@@ -1167,17 +1168,42 @@ func countEmpty(samples []recognize.TrainingSample) int {
 	return n
 }
 
-// shiftAugment は学習サンプルを作るときに盤面座標をずらす量(px)の組。
+// 学習時に盤面座標をずらして増やすクロップ（`shiftOffsets`）。
 //
 // **手でラベル付けした座標「ちょうど」でしか学習しないと k-NN がその
-// クロップを丸暗記する。** DetectBoard は手動座標に対して 0.1〜0.5マス
-// （実測で数px）ずれるので、推論時のクロップは学習時と必ず食い違う。
-// 実測では、盤面座標を 1px ずらすだけで誤認識マスが 891 中 22 → 57 に増えた。
-// ずらしたクロップも学習に入れることで、その食い違いを吸収する。
+// クロップを丸暗記する。** 検出した座標は手動座標に対して数px ずれるうえ、
+// 初めて見る盤では駒がマスの中で描かれる位置も違う。ずらしたクロップも
+// 学習に入れることで、その食い違いを吸収する。
 //
-// 縦横の全組み合わせ（9通り）ではなく上下左右+原点の5通りにしてある。
-// k-NN の推論コストはサンプル数に比例するため。
-var shiftAugment = [][2]int{{0, 0}, {-2, -2}, {2, -2}, {-2, 2}, {2, 2}}
+// **幅はマスの大きさに対する割合で決める（v11）。** v10 までは 1 マス 40〜115px のどの盤でも
+// ±2px だった。実測（見た目LOO 252 局面 / 24 束の駒 8659 マス。誤りの数）:
+//
+//	                斜め4  十字4  8方向
+//	マスの 5%        172    167    143
+//	マスの 8%        185    167    148
+//	マスの 11%       222    190    178
+//	マスの 14%       269    234    233
+//
+// 5〜8% は横ばいなので中ほどを採る。
+//
+// **空マスはずらさない（v11。`samplesFromRegion` の withEmpty）。** 空の判定はずらした空サンプルが
+// 無くてもほとんど変わらず（全件で 空→駒 4 → 8 マス）、配布用に間引くと、ずらした写しが枠を
+// 食わないぶんむしろ良い（4000/class で 21 → 10 マス）。学習データは半分ほどになる。
+const shiftFrac = 0.065
+
+// shiftDirs はずらす向き（原点 + 8 方向）。
+var shiftDirs = [][2]int{{0, 0}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}, {-1, 0}, {1, 0}, {0, -1}, {0, 1}}
+
+// shiftOffsets は盤の外枠 r をずらす量（px）を返す。先頭は {0, 0}。
+func shiftOffsets(r image.Rectangle) [][2]int {
+	dx := max(1, int(math.Round(float64(r.Dx())/9*shiftFrac)))
+	dy := max(1, int(math.Round(float64(r.Dy())/9*shiftFrac)))
+	out := make([][2]int, len(shiftDirs))
+	for i, d := range shiftDirs {
+		out[i] = [2]int{d[0] * dx, d[1] * dy}
+	}
+	return out
+}
 
 // entryResult は学習した局面ごとの結果（どれが何枚取れたか・失敗したか）
 type entryResult struct {
@@ -1233,7 +1259,7 @@ func samplesFromEntries(ids []string, byID map[string]HistoryEntry, job *trainJo
 // samplesFromHistory は保存済み局面（画像 + 盤面座標 + 正解SFEN）から
 // 学習サンプルを作る。空マスも ClassEmpty として含める
 // （グリッド線・木目で駒に見える空マスを被覆率では分離できないため）。
-// 盤面座標を shiftAugment の分だけずらしたクロップも一緒に作る。
+// 盤面座標を `shiftOffsets` の分だけずらしたクロップも一緒に作る。
 func samplesFromHistory(e HistoryEntry) ([]recognize.TrainingSample, error) {
 	f, err := os.Open(filepath.Join(dataDir, e.ID+".png"))
 	if err != nil {
@@ -1245,7 +1271,7 @@ func samplesFromHistory(e HistoryEntry) ([]recognize.TrainingSample, error) {
 		return nil, fmt.Errorf("画像のデコードに失敗しました")
 	}
 
-	// 盤面座標。shiftAugment でずらした版も作る
+	// 盤面座標。`shiftOffsets` でずらした版も作る
 	//
 	// **保存された座標はそのままでは使わず、`SnapToGrid` で格子線へ寄せる。**
 	// 推論側（`DetectBoard`）が必ず同じ工程を通るので、ここを通さないと
@@ -1261,7 +1287,7 @@ func samplesFromHistory(e HistoryEntry) ([]recognize.TrainingSample, error) {
 	if e.BoardBounds != nil {
 		b := e.BoardBounds
 		r := detect.SnapToGrid(img, region.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2)).Bounds
-		for _, s := range shiftAugment {
+		for _, s := range shiftOffsets(r) {
 			regions = append(regions, region.BoardRegionFromRect(
 				r.Min.X+s[0], r.Min.Y+s[1], r.Max.X+s[0], r.Max.Y+s[1]))
 		}
@@ -1281,8 +1307,8 @@ func samplesFromHistory(e HistoryEntry) ([]recognize.TrainingSample, error) {
 	}
 
 	var samples []recognize.TrainingSample
-	for _, br := range regions {
-		s, err := samplesFromRegion(img, br, fields[0])
+	for i, br := range regions {
+		s, err := samplesFromRegion(img, br, fields[0], i == 0)
 		if err != nil {
 			return nil, err
 		}
@@ -1294,8 +1320,9 @@ func samplesFromHistory(e HistoryEntry) ([]recognize.TrainingSample, error) {
 	return samples, nil
 }
 
-// samplesFromRegion は1つの盤面座標から81マス分の学習サンプルを作る
-func samplesFromRegion(img image.Image, br *region.BoardRegion, board string) ([]recognize.TrainingSample, error) {
+// samplesFromRegion は1つの盤面座標から学習サンプルを作る。
+// withEmpty が偽なら空マスは作らない（ずらした座標。`shiftOffsets`）
+func samplesFromRegion(img image.Image, br *region.BoardRegion, board string, withEmpty bool) ([]recognize.TrainingSample, error) {
 	// SFEN の解析は core/sfen に委譲する（駒文字の対応表を持たない）。
 	// ParseBoard は駒のあるマスだけを呼ぶので、埋まったマスを記録しておき
 	// 残りを空マスとして補う
@@ -1334,6 +1361,9 @@ func samplesFromRegion(img image.Image, br *region.BoardRegion, board string) ([
 		return nil, fmt.Errorf("SFEN の解析に失敗しました")
 	}
 
+	if !withEmpty {
+		return samples, nil
+	}
 	// 空マス。向きが無いので回転はしない
 	for rank := 0; rank < 9; rank++ {
 		for file := 0; file < 9; file++ {
@@ -1471,7 +1501,7 @@ func mergeTrainingData(fresh []recognize.TrainingSample, job *trainJob) (*recogn
 	}
 
 	// k-NN は生データから即再構築（学習不要）
-	kn := recognize.NewFastKNN(data.Samples)
+	kn := recognize.NewKNN(data.Samples)
 	modelLock.Lock()
 	if kn != nil {
 		knn = kn

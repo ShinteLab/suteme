@@ -16,9 +16,9 @@ import (
 func makeSamples(n int) []recognize.TrainingSample {
 	out := make([]recognize.TrainingSample, 0, n)
 	for i := 0; i < n; i++ {
-		in := make([]float64, recognize.InputSize)
+		in := make([]uint8, recognize.InputSize)
 		for j := range in {
-			in[j] = float64((i*7+j)%251) / 251
+			in[j] = uint8((i*7 + j) % 251)
 		}
 		out = append(out, recognize.TrainingSample{Input: in, Label: i % 3})
 	}

@@ -68,7 +68,7 @@
 ```
 LoadSFEN(img)
   ↓ defaultPredictor: カレントディレクトリ → 実行ファイルのディレクトリの順に探索
-  │   training_data_v10.bin → k-NN（優先）/ model_v10.json → gobrain
+  │   training_data_v11.bin → k-NN（優先）/ model_v11.json → gobrain
   │   ※ 見つかった結果はキャッシュ。失敗はキャッシュしない（後からファイルを置けば拾う）
   ↓ detectBoardRegion: DetectBoard → 信頼度不足なら「画像全体が盤面」で再評価
   │   ※ ikkyoku のガイド枠のように盤だけを切り出した画像はグリッド線が
@@ -166,7 +166,7 @@ fmt.Println(r.SFEN()) // "lnsg... b 2R2B4G4S4N4L18P 1"
 
 ```go
 r, _ := suteme.Recognize(img)
-// region=(4,1)-(637,703) cell=70x78 src=detect conf=1.00 predictor=knn(k=1, samples=5265) <- ./training_data_v10.bin
+// region=(4,1)-(637,703) cell=70x78 src=detect conf=1.00 predictor=knn(k=1, samples=5265) <- ./training_data_v11.bin
 log.Println(r.Debug)
 fmt.Print(r.Debug.Dump())       // 盤の形に並べた表記と確信度（" l  100% n   91% +p  43% ..."）
 r.Debug.LowConfidenceCells(0.6) // 怪しいマスだけ絞り込む

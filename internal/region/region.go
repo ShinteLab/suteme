@@ -63,6 +63,9 @@ const CellPadding = 0.15
 // 駒がマスの大半を覆うマスで中央値が駒の色になり、マスクが全反転する。
 // 向きの反転が 242 → 623 件に増える。
 //
+// **返す画像は `*imaging.Cell`**（余白を除いた本当のマスの範囲 `Inner` を持つ）。余白を外枠で
+// 切ったぶん、外周のマスは 4 辺の余白が揃わないので、画像の大きさからは範囲が決まらない。
+//
 // **外周マスの入力ベクトルが変わるので、学習データの版を上げること**
 // （v5 → v6。_docs/recognize.md「シフト不変性」の末尾）。
 func (br *BoardRegion) ExtractCell(src image.Image, row, col int) image.Image {
@@ -86,6 +89,7 @@ func (br *BoardRegion) extractCellAt(src image.Image, cell image.Rectangle, clip
 	if rect.Empty() {
 		return nil
 	}
+	inner := cell.Intersect(rect).Sub(rect.Min)
 	// 輝度を先に作ってある画像なら、そこから写す（`RGBAGray` は「RGBA へ写して輝度に
 	// 直したもの」と同じ値なので、下の RGBA の写しを輝度に直したものと一致する）
 	if p, ok := src.(*imaging.GrayPlaned); ok && rect.In(p.Area) {
@@ -94,7 +98,7 @@ func (br *BoardRegion) extractCellAt(src image.Image, cell image.Rectangle, clip
 			o := p.Gray.PixOffset(rect.Min.X, rect.Min.Y+y)
 			copy(g.Pix[y*g.Stride:y*g.Stride+rect.Dx()], p.Gray.Pix[o:o+rect.Dx()])
 		}
-		return g
+		return &imaging.Cell{Image: g, Inner: inner}
 	}
 	dst := image.NewRGBA(image.Rect(0, 0, rect.Dx(), rect.Dy()))
 	for y := rect.Min.Y; y < rect.Max.Y; y++ {
@@ -102,7 +106,7 @@ func (br *BoardRegion) extractCellAt(src image.Image, cell image.Rectangle, clip
 			dst.Set(x-rect.Min.X, y-rect.Min.Y, src.At(x, y))
 		}
 	}
-	return dst
+	return &imaging.Cell{Image: dst, Inner: inner}
 }
 
 // BoardColor は盤の地色（グレースケール明度）を推定する。

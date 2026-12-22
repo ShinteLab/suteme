@@ -2,7 +2,7 @@
 // サーバ本体の実装は suteme/training パッケージにある。
 //
 //	suteme-training [-addr localhost[:8080]] [-port 8080] [-base /st] [-trusted-proxy 192.168.1.10] [-log logs] [-log-level info] [データディレクトリ]
-//	suteme-training -export [-out dist] [-gzip] [-per-class 1000] [データディレクトリ]
+//	suteme-training -export [-out dist] [-gzip] [-per-class 4000] [データディレクトリ]
 //
 // -addr は待ち受けるアドレス（既定は空＝全インターフェース）。リバースプロキシの裏に置くなら
 // -addr localhost:8080 でループバックだけにする。ホストだけなら -port のポートを使う。
@@ -17,7 +17,7 @@
 // -base はサーバを載せるパス。-base /st なら http://localhost:8080/st/ で動く
 // （プロキシは /st を付けたまま転送する。剥がして転送するなら -base は要らない）。
 //
-// データディレクトリ（data/・training_data_v10.bin など）を省略すると
+// データディレクトリ（data/・training_data_v11.bin など）を省略すると
 // カレントディレクトリを使う。training パッケージのパスはすべて
 // カレントディレクトリからの相対なので、起動時にそこへ移る。
 //

@@ -36,12 +36,9 @@ func woodCell(w, h int, extra bool) image.Image {
 	return img
 }
 
-func inputDist(x, y []float64) float64 {
-	d := 0.0
-	for i := range x {
-		d += (x[i] - y[i]) * (x[i] - y[i])
-	}
-	return d / EmptyDistNorm
+func inputDist(x, y []uint8) float64 {
+	d, _ := dist2(x, y, noDist)
+	return distFloat(d) / EmptyDistNorm
 }
 
 // 縁に数 px のかけらが出入りしただけの同じ空マスは、空サンプルと一致すること。

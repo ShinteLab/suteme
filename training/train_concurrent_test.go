@@ -15,9 +15,9 @@ func seededSamples(n int, seed int64) []recognize.TrainingSample {
 	rng := rand.New(rand.NewSource(seed))
 	samples := make([]recognize.TrainingSample, n)
 	for i := range samples {
-		in := make([]float64, recognize.InputSize)
+		in := make([]uint8, recognize.InputSize)
 		for j := range in {
-			in[j] = float64(float32(rng.NormFloat64())) // 保存の丸め（float32）と揃える
+			in[j] = uint8(rng.Intn(256))
 		}
 		samples[i] = recognize.TrainingSample{Input: in, Label: i % recognize.NumClasses}
 	}

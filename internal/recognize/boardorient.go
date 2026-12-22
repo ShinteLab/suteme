@@ -116,7 +116,7 @@ func classifyCellInfo(cell image.Image, boardColor uint8, emptyMax float64, m Pr
 	om, ok := m.(OrientationMatcher)
 	if !ok {
 		// **推論器が照合できないなら、向き専用の照合データを探す**
-		// （`orient_data_v3.bin`。NN を配る構成のための穴埋め。orient.go）。
+		// （`orient_data_v4.bin`。NN を配る構成のための穴埋め。orient.go）。
 		// それも無ければ分類器の判定がそのまま残る
 		if om = defaultOrientMatcher(); om == nil {
 			return res
@@ -219,7 +219,7 @@ func overturnEmpty(cell image.Image, res cellClass, emptyMax float64, m Predicto
 	}
 	rot := imaging.Rotate180(cell)
 	down, top := kn.matchPiece(cell, rot, false)
-	if top.d1/EmptyDistNorm > overturnPieceMax {
+	if distFloat(top.d1)/EmptyDistNorm > overturnPieceMax {
 		return res
 	}
 	if _, empty := kn.matchesEmpty(cell, rot, top.d1); empty {

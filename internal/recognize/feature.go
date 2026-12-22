@@ -3,9 +3,9 @@ package recognize
 import (
 	"image"
 	"math"
+	"sort"
 
 	"github.com/ShinteLab/suteme/internal/classify"
-	"github.com/ShinteLab/suteme/internal/fileio"
 	"github.com/ShinteLab/suteme/internal/imaging"
 )
 
@@ -39,12 +39,46 @@ const (
 	// 勾配がほとんど無いので、そのまま 2 乗和を揃えるとノイズを引き伸ばすことになる。
 	// 下限を置くとそうしたマスは原点の近くに写る（輝度の頃の「標準偏差の下限」と同じ役目）
 	gradientFloor = 4.0
+	// inputScale は値を 8bit の整数にするときの倍率（`gradientVector`）。255/24 = 10.6 まで
+	// 表せる。保存済み局面のサンプルの最大は 6.1 なので頭打ちにはならない
+	inputScale = 24
 )
+
+// gradientOrder は入力ベクトルの並び。order[k] = k 番目に置く「セル*gradientBins + 方向」。
+//
+// **距離の計算（`dist2`）は先頭から足して途中で打ち切るので、サンプルによる差が大きい次元を
+// 先に置くほど速い**（答えは並びに依らない）。差の大きさは「セルの差 × 方向の差」で近似する。
+// 盤の外周のセルは小さく、横線・縦線の向きは大きい。
+// ⚠️ **並びを変えたら学習データの版を上げること**（別のベクトルになる）。
+var gradientOrder = func() [inputSize]int {
+	// 保存済み 252 局面の駒サンプルの分散（セルごと・方向ごとの平均の 100 倍）
+	cellVar := [gradientCells * gradientCells]int{
+		10, 12, 12, 14, 13, 11, 10, 9,
+		12, 13, 17, 25, 24, 17, 13, 11,
+		10, 15, 25, 29, 27, 25, 17, 11,
+		11, 19, 27, 26, 28, 31, 23, 12,
+		13, 22, 25, 23, 26, 30, 26, 14,
+		12, 21, 24, 21, 24, 27, 25, 14,
+		13, 23, 30, 29, 31, 33, 26, 14,
+		12, 23, 31, 32, 34, 38, 26, 14,
+	}
+	binVar := [gradientBins]int{30, 21, 19, 19, 24, 21, 16, 15, 20}
+	var order [inputSize]int
+	for i := range order {
+		order[i] = i
+	}
+	v := func(i int) int { return cellVar[i/gradientBins] * binVar[i%gradientBins] }
+	sort.SliceStable(order[:], func(a, b int) bool { return v(order[a]) > v(order[b]) })
+	return order
+}()
 
 // gradientVector は画像を勾配方向の特徴にする。2 乗和は inputSize に揃える
 // （勾配が `gradientFloor` に満たない画像はそれより小さくなる）。
-// 値は float32 の精度へ丸める（`Quantize`）。
-func gradientVector(cell image.Image) []float64 {
+//
+// **値は `inputScale` 倍して 8bit の整数に丸める（v11）。** 丸めの誤差は距離に対して十分小さく、
+// 初めて見る盤の駒の誤りは 148 → 149 マス（8659 マス中）で変わらない。整数なので距離が厳密に
+// 決まり（`dist2`）、サンプル 1 件が 4.6KB（float64）→ 576 バイトになる。
+func gradientVector(cell image.Image) []uint8 {
 	const n = gradientSize
 	g := imaging.ResizeGray(cell, n, n)
 	at := func(x, y int) float64 {
@@ -112,17 +146,28 @@ func gradientVector(cell image.Image) []float64 {
 	if f := float64(n*n) * gradientFloor; ss < f {
 		ss = f
 	}
-	k := math.Sqrt(inputSize / ss)
-	for i := range h {
-		h[i] = fileio.Quantize(h[i] * k)
+	k := math.Sqrt(inputSize/ss) * inputScale
+	out := make([]uint8, inputSize)
+	for i, src := range gradientOrder {
+		out[i] = uint8(math.Min(math.Round(h[src]*k), 255))
 	}
-	return h
+	return out
 }
 
-// pieceCropInset は駒の入力に使う範囲の、マス（余白を除いた内側）の縁からの寄せ幅（割合）。
-const pieceCropInset = 15
+// inputFloats は入力ベクトルを元の尺度（2 乗和が `inputSize`）の実数に戻す（NN に渡すため）。
+func inputFloats(in []uint8) []float64 {
+	out := make([]float64, len(in))
+	for i, v := range in {
+		out[i] = float64(v) / inputScale
+	}
+	return out
+}
 
-// %
+// InputFloats は `inputFloats`（学習側が NN の教師データを作るのに使う）。
+func InputFloats(in []uint8) []float64 { return inputFloats(in) }
+
+// pieceCropInset は駒の入力に使う範囲の、マス（余白を除いた内側）の縁からの寄せ幅（%）。
+const pieceCropInset = 15
 
 // CellToInput は駒のマス画像を入力ベクトルにする（勾配方向の特徴。feature.go）。
 //
@@ -148,42 +193,36 @@ const pieceCropInset = 15
 // 8〜20% は横ばい。局面LOO（250 局面）でも 10% で全マス 99.1%・駒種 98.0%、15% で 99.3%・98.5%
 // （外接矩形は 98.9%・97.4%）。寄せるほど駒種違いは減るが向きの反転と空→駒が増えるので、中ほどを採る。
 //
-// **値は float32 の精度へ丸めてある（`Quantize`）。** 学習データファイルが float32 で
-// 持つので、合わせないと `MergeSamples` の重複除去が効かなくなる
-// （ファイルから読んだサンプルと、同じマスから作り直したサンプルが食い違う）。
-func CellToInput(cell image.Image) []float64 {
-	in := classify.TrimCellPadding(cell.Bounds())
+// **余白を除く範囲は、切り出しに添えてある本当のマスの範囲を使う（`cellInner`。v11）。**
+// 画像の大きさから見積もると、外側の余白が無い外周の 32 マスだけ範囲が内側へずれる。
+// 実測（見た目LOO 252 局面 / 24 束・手動座標）で、直すと誤りが 232 → 191 マス、
+// 完全一致が 133 → 162 局面になった（直す前の駒の誤り率は外周 3.95%・内側 1.78%）。
+func CellToInput(cell image.Image) []uint8 {
+	in := cellInner(cell)
 	dx, dy := in.Dx()*pieceCropInset/100, in.Dy()*pieceCropInset/100
-	return gradientVector(cropImage(cell, image.Rect(in.Min.X+dx, in.Min.Y+dy, in.Max.X-dx, in.Max.Y-dy)))
+	return gradientVector(imaging.SubImage(cell, image.Rect(in.Min.X+dx, in.Min.Y+dy, in.Max.X-dx, in.Max.Y-dy)))
 }
 
 // CellToInputFull は余白も含めたマス全体を入力ベクトルにする。
 //
 // **空マスの照合はこちらを使う**（空サンプルも学習側でこちらで作る。`SampleInput`）。
 // 空は罫線と木目がそのまま手掛かりなので、切り出さない。
-func CellToInputFull(cell image.Image) []float64 { return gradientVector(cell) }
+func CellToInputFull(cell image.Image) []uint8 { return gradientVector(cell) }
 
 // SampleInput は学習サンプルの入力ベクトルを作る。
 // 空（ClassEmpty）だけマス全体を使う（CellToInputFull 参照）。
-func SampleInput(cell image.Image, class int) []float64 {
+func SampleInput(cell image.Image, class int) []uint8 {
 	if class == ClassEmpty {
 		return CellToInputFull(cell)
 	}
 	return CellToInput(cell)
 }
 
-// cropImage は画像の一部を切り出す。SubImage を持たない実装のために
-// グレースケールへ落としてから切る道も用意しておく。
-func cropImage(src image.Image, r image.Rectangle) image.Image {
-	type subImager interface {
-		SubImage(image.Rectangle) image.Image
+// cellInner は余白を除いた本当のマスの範囲。`ExtractCell` の切り出しでなければ
+// （範囲が添えられていなければ）、余白が 4 辺に付いているものとして大きさから見積もる。
+func cellInner(cell image.Image) image.Rectangle {
+	if c, ok := cell.(*imaging.Cell); ok {
+		return c.Inner
 	}
-	r = r.Intersect(src.Bounds())
-	if r.Empty() {
-		return src
-	}
-	if s, ok := src.(subImager); ok {
-		return s.SubImage(r)
-	}
-	return imaging.ConvertGray(src).SubImage(r)
+	return classify.TrimCellPadding(cell.Bounds())
 }

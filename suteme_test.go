@@ -11,7 +11,7 @@ import (
 	"github.com/ShinteLab/suteme/internal/testutil"
 )
 
-// TestMain は向き照合データ（`orient_data_v3.bin`）の自動探索を止める。
+// TestMain は向き照合データ（`orient_data_v4.bin`）の自動探索を止める。
 //
 // **カレントにファイルがあるかで結果が変わってはいけない。**
 // このパッケージのテストは合成画像（暗いブロブ）を使うので、

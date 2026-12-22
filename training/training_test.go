@@ -6,9 +6,12 @@ import (
 	"github.com/ShinteLab/suteme/internal/recognize"
 )
 
-func sample(label int, vals ...float64) recognize.TrainingSample {
-	in := make([]float64, recognize.InputSize)
-	copy(in, vals)
+// sample は先頭に vals を入れたサンプル（1 つの値は 2 バイトで入れる。256 以上も見分けられるように）
+func sample(label int, vals ...int) recognize.TrainingSample {
+	in := make([]uint8, recognize.InputSize)
+	for i, v := range vals {
+		in[2*i], in[2*i+1] = uint8(v), uint8(v>>8)
+	}
 	return recognize.TrainingSample{Input: in, Label: label}
 }
 

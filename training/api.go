@@ -318,8 +318,8 @@ func newToken() string {
 //	bounds_by      座標の出どころ（任意。"detect" / "manual"。既定は不明）
 //
 // **盤面座標は必須。** 座標なしのエントリは samplesFromHistory が
-// DetectBoard に頼るうえ shiftAugment のずらしを作らないので、学習価値が
-// 1/5 になる。しかもその事実に学習を押すまで気付けない。送り手（ikkyoku）は
+// DetectBoard に頼るうえ ずらしたクロップ（`shiftOffsets`）を作らないので、学習価値が
+// 1/9 になる。しかもその事実に学習を押すまで気付けない。送り手（ikkyoku）は
 // suteme の盤面認識を通した座標を持っているので、必須にして困らない。
 //
 // **`bounds_by` は名乗らなければ「不明」。自動検出とみなさない。**

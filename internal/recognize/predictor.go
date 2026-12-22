@@ -106,7 +106,7 @@ func PredictorFrom(r io.Reader, name string) (Predictor, error) {
 	if err != nil {
 		return nil, err
 	}
-	kn := NewFastKNN(data.Samples)
+	kn := NewKNN(data.Samples)
 	if kn == nil {
 		return nil, fmt.Errorf("学習データが空です")
 	}
@@ -125,7 +125,7 @@ func LoadPredictor(dir string) (Predictor, error) {
 		if err != nil {
 			continue
 		}
-		if kn := NewFastKNN(data.Samples); kn != nil {
+		if kn := NewKNN(data.Samples); kn != nil {
 			kn.source = dataPath
 			return kn, nil
 		}
@@ -144,6 +144,10 @@ func LoadPredictor(dir string) (Predictor, error) {
 // **入力ベクトルの作り方（CellToInput / gradientVector / ResizeGray）を変えたら版を上げること。**
 // MergeSamples は入力の内容でマージするので、表現の違うサンプルを同じファイルに
 // 混ぜると古いものが消えずに残り続ける。
+// v11: 外周マスの切り出しを直し（CellToInput の `cellInner`）、ずらす幅をマスの大きさの割合にし
+//
+//	（training の `shiftOffsets`）、値を 8bit の整数にした（gradientVector。ファイルの中の版は 7）
+//
 // v10: 駒の入力を外接矩形ではなくマスの中央の固定範囲から作るようにした（CellToInput 参照。
 //
 //	ファイルの中の版は 6）
@@ -169,16 +173,16 @@ func LoadPredictor(dir string) (Predictor, error) {
 //
 // v3: リサイズを最近傍法から面積平均に変更（v2 は標準化・回転正規化・空クラス対応）
 const (
-	DefaultDataFile  = "training_data_v10.bin"
-	DefaultModelFile = "model_v10.json"
+	DefaultDataFile  = "training_data_v11.bin"
+	DefaultModelFile = "model_v11.json"
 )
 
 // LegacyDataFiles は既定のファイルが無いときに読みにいく旧版の学習データ。
 //
-// **v9 以前は入れない。** 入力ベクトルが別物なので、混ぜると
+// **v10 以前は入れない。** 入力ベクトルが別物なので、混ぜると
 // `MergeSamples` が畳めず、推論時の入力と一致しない古いサンプルが残り続ける。
 // 学習データは `data/history.json` の画像と正解 SFEN から作り直せるので、
-// 履歴タブで全件を選んで学習し直せば v10 のファイルができる。
+// 履歴タブで全件を選んで学習し直せば v11 のファイルができる。
 var LegacyDataFiles []string
 
 // ErrNoPredictor は駒種推論器（k-NN / NN）が用意できなかったことを表す
