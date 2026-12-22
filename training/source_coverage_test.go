@@ -78,7 +78,7 @@ func TestSourceCoverage(t *testing.T) {
 	}
 
 	// 本番と同じ束ね方（評価タブの見た目LOO と同じ。機械が助け合いで束ねる）
-	g, err := machineLookGroups(h.Entries)
+	g, err := machineLookGroups(h.Entries, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

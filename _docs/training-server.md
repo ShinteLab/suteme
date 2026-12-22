@@ -110,7 +110,7 @@ go run ./_cmd/suteme-training/ [-addr localhost:8888 | -port 8888] [-base /st] [
 | `GET /api/images/:id/:type` | `original` / `edges` / `board` 画像取得 |
 | `GET /api/cells/:id/:row/:col` | マス画像取得 |
 | `POST /api/trainhistory` | **学習**（選択した保存済み局面: `{ ids: [履歴ID], job }`。`job` は進み具合を読むための印）|
-| `GET /api/trainprogress?job=…` | **学習の進み具合**（工程・件数・経過秒）。学習の間だけ返し、終われば 404 |
+| `GET /api/progress?job=…` | **学習・評価の進み具合**（工程・件数・経過秒）。処理の間だけ返し、終われば 404 |
 | `POST /api/recognize` | 推論（`RecognizeBoard`）→ SFEN と駒数検証。入力タブが自動で叩く。**マスごとの結果は返さない**（画面が読んでいなかった。候補は analyze / setboard の `suggestions`）|
 | `POST /api/setboard` | 手動盤面指定（`{ session, x1, y1, x2, y2 }`）→ 分類 + 推論候補 + 正規化した `bounds`。**色分けと候補は同じ判断から出す**（後述）|
 | `GET /api/history` | 保存済み局面一覧取得 |
@@ -125,7 +125,7 @@ go run ./_cmd/suteme-training/ [-addr localhost:8888 | -port 8888] [-base /st] [
 | `POST /api/register` | **外部からの訓練データ登録**（画像 + SFEN + 盤面座標 + 任意の `bounds_by`）→ 未確認として履歴に入る |
 | `POST /api/handcheck` | 「盤面 + 手入力した持ち駒」を駒種ごとに突き合わせる（参考情報） |
 | `POST /api/export` | **配布用の書き出し**（`{ per_class }`。既定 `CompactPerClass`）→ `dist/` に間引いた学習データと帯 |
-| `POST /api/evaluate` | **認識率を測って記録する**（`{ ids?: [履歴ID], label, holdout }`。`ids` 省略で全件）|
+| `POST /api/evaluate` | **認識率を測って記録する**（`{ ids?: [履歴ID], label, holdout, job }`。`ids` 省略で全件。`job` は進み具合を読むための印）|
 | `GET /api/evaluations` | 評価の実行一覧（新しい順）。`?latest=1` で最新の 1 件だけ |
 | `DELETE /api/evaluations/:id` | 評価の記録を 1 件削除 |
 | `GET,POST /api/negative` | **盤面が写っていない画像（負例）**の一覧 / 登録（multipart の `image`、または JSON の `{session}`）|
@@ -628,7 +628,9 @@ ikkyoku の実運用では盤が映っていない時間（CM・インタビュ�
 - **記録を残すのは画面からの実行だけ。** データ用テスト（`TestEvaluateSavedBoards`）は
   同じ数字をログに出すが `accuracy.json` には書かない（テストを回すたびに実行履歴が
   増えると版の比較が読みにくくなる）
-- **同期で返す。** LOO 付きで 70局面 3.4 分。進捗はサーバのログに出る
+- **同期で返す。** 画面には工程・件数・その工程の残り時間・経過を出す（`/api/progress`。学習と同じ仕組み。
+  `progress.go`）。全体の残り時間は出さない（工程ごとに 1 件の重さが違うので、件数からは見積もれない）。
+  所要時間は「評価の速さ」の節（_docs/performance.md）
 - 履歴タブの各行にも**最新の実行**の局面別スコアを出す（`historyScoreHTML`）。
   どの局面が読めていないのかは一覧で見たいため。履歴エントリ自体には書かない
   （正解データと評価結果を混ぜない。評価は測り直せるが正解は作り直せない）
@@ -968,7 +970,7 @@ APIタブ   外部からの訓練データ登録の設定（既定は無効）
   16 マスのうち 10 マスがこれ）
   1局面につき、駒は 9 通りにずらして（`shiftOffsets`）、空マスは 1 通りのサンプルが作られる。
 - **全件学習は 5 秒ほど**（252 局面。局面の切り出しを並列にした。
-  「学習の速さ」の節）。学習の間は何件目か・残り時間を履歴タブに出す（`/api/trainprogress`）
+  「学習の速さ」の節）。学習の間は何件目か・残り時間を履歴タブに出す（`/api/progress`）
 - **学習は同時に押されても 1 本ずつ通す**（`trainMu`。2026-11-09）。学習データは
   「読み込み → マージ → 保存」なので、ロックが無いと後から保存したほうが先に保存したほうの
   サンプルを上書きして消す。実測（`TestTrainAndSaveConcurrentKeepsAllSamples`、8 本同時・各 20 件）で

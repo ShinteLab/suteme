@@ -275,7 +275,7 @@ func ServeWith(o ServeOptions) error {
 	mux.HandleFunc("/api/savesession", handleSaveSession)
 	mux.HandleFunc("/api/setboard", handleSetBoard)
 	mux.HandleFunc("/api/trainhistory", handleTrainHistory)
-	mux.HandleFunc("/api/trainprogress", handleTrainProgress)
+	mux.HandleFunc("/api/progress", handleProgress)
 	mux.HandleFunc("/api/export", handleExport)
 	mux.HandleFunc("/api/recognize", handleRecognize)
 	mux.HandleFunc("/api/handcheck", handleHandCheck)
@@ -1037,7 +1037,7 @@ func handleTrainHistory(w http.ResponseWriter, r *http.Request) {
 
 	var req struct {
 		IDs []string `json:"ids"`
-		// Job は画面が付ける印。学習の間 `/api/trainprogress?job=…` で進み具合を読む
+		// Job は画面が付ける印。学習の間 `/api/progress?job=…` で進み具合を読む
 		Job string `json:"job"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -1057,7 +1057,7 @@ func handleTrainHistory(w http.ResponseWriter, r *http.Request) {
 		byID[e.ID] = e
 	}
 
-	job, endJob := startTrainJob(req.Job)
+	job, endJob := startJob(req.Job)
 	defer endJob()
 
 	results, fresh := samplesFromEntries(req.IDs, byID, job)
@@ -1180,7 +1180,7 @@ type entryResult struct {
 // 1 局面ずつ作った場合と同じ（`MergeSamples` は後勝ちなので、並びが変わると
 // 同じ入力に違うラベルが付いたときの勝ち負けが変わる）。
 // 終わった局面の数は job に数える（並列なので、どの局面が終わったかの順は決まらない）
-func samplesFromEntries(ids []string, byID map[string]HistoryEntry, job *trainJob) ([]entryResult, []recognize.TrainingSample) {
+func samplesFromEntries(ids []string, byID map[string]HistoryEntry, job *progressJob) ([]entryResult, []recognize.TrainingSample) {
 	results := make([]entryResult, len(ids))
 	per := make([][]recognize.TrainingSample, len(ids))
 	job.setPhase(phaseExtract, len(ids))
@@ -1349,7 +1349,7 @@ func samplesFromRegion(img image.Image, br *region.BoardRegion, board string, wi
 // それに続く k-NN・帯・向き照合の作り直しは `trainMu` で 1 本ずつ通す。
 // ロックが無いと、2 人（タブ 2 つでも）が同時に「学習」を押したとき、後から保存したほうが
 // 先に保存したほうのサンプルを上書きして消していた。
-func trainAndSave(fresh []recognize.TrainingSample, job *trainJob) (map[string]interface{}, error) {
+func trainAndSave(fresh []recognize.TrainingSample, job *progressJob) (map[string]interface{}, error) {
 	job.setPhase(phaseWait, 0) // 別の人の学習が書いている間は待つ
 	trainMu.Lock()
 	defer trainMu.Unlock()

@@ -195,7 +195,7 @@ func TestMachineLookGroups(t *testing.T) {
 	}
 	h := loadHistory()
 	start := time.Now()
-	g, err := machineLookGroups(h.Entries)
+	g, err := machineLookGroups(h.Entries, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestMachineLookGroups(t *testing.T) {
 		g.Groups, len(g.Group), g.Threshold, g.Calibrated, g.Measured, time.Since(start).Round(time.Second))
 
 	// 控えだけで束ね直せる
-	g2, err := machineLookGroups(h.Entries)
+	g2, err := machineLookGroups(h.Entries, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestMachineLookGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 	start = time.Now()
-	g3, err := machineLookGroups(h.Entries)
+	g3, err := machineLookGroups(h.Entries, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestMachineLookGroups(t *testing.T) {
 func unseenHoldout(t *testing.T, h *HistoryData, group map[string]string) {
 	t.Helper()
 	keyOf := func(e HistoryEntry) string { return group[e.ID] }
-	kns := holdoutPredictors(h.Entries, keyOf)
+	kns := holdoutPredictors(h.Entries, holdoutSamples(h.Entries, nil), keyOf, nil, "")
 
 	var targets []HistoryEntry
 	for _, e := range h.Entries {

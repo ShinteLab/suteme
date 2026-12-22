@@ -86,7 +86,7 @@ func TestNegativeRegisterDedupDelete(t *testing.T) {
 // 負例が 1 枚も無ければ nil。記録に空の欄を作らない
 func TestEvaluateNegativesEmpty(t *testing.T) {
 	chdirTemp(t)
-	if ev := evaluateNegatives(negativeStub{}); ev != nil {
+	if ev := evaluateNegatives(negativeStub{}, nil); ev != nil {
 		t.Errorf("負例が無いのに %+v を返した", ev)
 	}
 }
@@ -103,7 +103,7 @@ func TestEvaluateNegativesSkipsUnjudgeable(t *testing.T) {
 	chdirTemp(t)
 	writeNegativeFile(t, gridPNG(t)) // 盤として採用される絵
 
-	if ev := evaluateNegatives(nil); ev != nil {
+	if ev := evaluateNegatives(nil, nil); ev != nil {
 		t.Errorf("推論器なしで判定できたことにしている: %+v", ev)
 	}
 }
@@ -114,7 +114,7 @@ func TestEvaluateNegativesRejectsFlatImage(t *testing.T) {
 	chdirTemp(t)
 	writeNegativeFile(t, testImage(t, 200, 200, color.RGBA{180, 150, 100, 255}))
 
-	ev := evaluateNegatives(negativeStub{})
+	ev := evaluateNegatives(negativeStub{}, nil)
 	if ev == nil || ev.Images != 1 {
 		t.Fatalf("負例が数えられていない: %+v", ev)
 	}
@@ -129,7 +129,7 @@ func TestEvaluateNegativesCountsDetected(t *testing.T) {
 	chdirTemp(t)
 	writeNegativeFile(t, gridPNG(t))
 
-	ev := evaluateNegatives(negativeStub{})
+	ev := evaluateNegatives(negativeStub{}, nil)
 	if ev == nil || len(ev.Results) != 1 {
 		t.Fatalf("負例が数えられていない: %+v", ev)
 	}

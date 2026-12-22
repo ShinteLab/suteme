@@ -40,6 +40,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -426,43 +427,84 @@ func gradeDetect(r image.Rectangle, src suteme.RegionSource, conf float64, found
 //	                     同じ見た目の別局面は学習データに残るので**高く出る**
 //	見た目ホールドアウト … key = 見た目の名前。その盤を丸ごと外す＝**初めて見る盤**。
 //	                     「どんな盤でも読む」という目標に対する実力はこちら
-func holdoutPredictors(entries []HistoryEntry, keyOf func(HistoryEntry) string) map[string]*recognize.KNN {
-	byKey := map[string][]recognize.TrainingSample{}
-	keys := map[string]bool{}
-	for _, e := range entries {
-		if !e.IsVerified() {
-			continue
-		}
-		s, err := samplesFromHistory(e)
-		if err != nil {
-			logger().Warn("evaluate: サンプル化に失敗", "id", e.ID, "err", err)
-			continue
-		}
-		k := keyOf(e)
-		if k == "" {
-			continue
-		}
-		byKey[k] = append(byKey[k], s...)
-		keys[k] = true
+//
+// samples は局面ごとの学習サンプル（`holdoutSamples`）。key ごとの組み立ては互いに独立なので
+// 並列に行う（混ぜる順は履歴の順。`MergeSamples` は後勝ちなので順を決めておく）。
+func holdoutPredictors(entries []HistoryEntry, samples map[string][]recognize.TrainingSample, keyOf func(HistoryEntry) string, job *progressJob, phase string) map[string]*recognize.KNN {
+	type group struct {
+		key     string
+		samples []recognize.TrainingSample
 	}
-	out := make(map[string]*recognize.KNN, len(keys))
-	for k := range keys {
-		var train []recognize.TrainingSample
-		for other, s := range byKey {
-			if other != k {
-				train = append(train, s...)
+	var groups []group
+	seen := map[string]bool{}
+	var keys []string
+	for _, e := range entries {
+		s, ok := samples[e.ID]
+		k := keyOf(e)
+		if !ok || k == "" {
+			continue
+		}
+		groups = append(groups, group{k, s})
+		if !seen[k] {
+			seen[k] = true
+			keys = append(keys, k)
+		}
+	}
+	job.setPhase(phase, len(keys))
+	kns := make([]*recognize.KNN, len(keys))
+	parallelIndex(len(keys), evalWorkers(), func(i int) {
+		defer job.step()
+		var train [][]recognize.TrainingSample
+		for _, g := range groups {
+			if g.key != keys[i] {
+				train = append(train, g.samples)
 			}
 		}
-		if kn := recognize.NewKNN(MergeSamples(train)); kn != nil {
-			out[k] = kn
+		kns[i] = recognize.NewKNN(MergeSamples(train...))
+	})
+	out := make(map[string]*recognize.KNN, len(keys))
+	for i, k := range keys {
+		if kns[i] != nil {
+			out[k] = kns[i]
 		}
 	}
 	return out
 }
 
+// holdoutSamples は確認済みの局面の学習サンプルを局面 ID ごとに作る（並列）。
+// 局面ホールドアウトと見た目ホールドアウトの両方で使うので 1 回だけ作る
+func holdoutSamples(entries []HistoryEntry, job *progressJob) map[string][]recognize.TrainingSample {
+	job.setPhase(phaseEvalSamples, len(entries))
+	per := make([][]recognize.TrainingSample, len(entries))
+	parallelIndex(len(entries), runtime.GOMAXPROCS(0), func(i int) {
+		defer job.step()
+		if !entries[i].IsVerified() {
+			return
+		}
+		s, err := samplesFromHistory(entries[i])
+		if err != nil {
+			logger().Warn("evaluate: サンプル化に失敗", "id", entries[i].ID, "err", err)
+			return
+		}
+		per[i] = s
+	})
+	out := make(map[string][]recognize.TrainingSample, len(entries))
+	for i, s := range per {
+		if s != nil {
+			out[entries[i].ID] = s
+		}
+	}
+	return out
+}
+
+// evalWorkers は評価で同時に進める数。認識はその中で 81マスを並列に読むので控えめにする
+func evalWorkers() int {
+	return max(1, runtime.GOMAXPROCS(0)/4)
+}
+
 // runEvaluation は選択した局面の認識率を測って 1 レコードにまとめる。
-// ids が空なら評価できる局面すべてを対象にする。
-func runEvaluation(ids []string, label string, holdout bool) (*EvalRun, error) {
+// ids が空なら評価できる局面すべてを対象にする。進み具合は job に出す（nil でもよい）。
+func runEvaluation(ids []string, label string, holdout bool, job *progressJob) (*EvalRun, error) {
 	p := currentPredictor()
 	if p == nil {
 		return nil, fmt.Errorf("推論器がありません（先に履歴タブで学習してください）")
@@ -494,14 +536,23 @@ func runEvaluation(ids []string, label string, holdout bool) (*EvalRun, error) {
 	modelLock.RUnlock()
 
 	// 対象を先に確定する（画像・SFEN・手動座標が揃っているものだけ）
-	var targets []*evalTarget
+	var picked []HistoryEntry
 	for _, e := range h.Entries {
-		if len(selected) > 0 && !selected[e.ID] {
-			continue
+		if len(selected) == 0 || selected[e.ID] {
+			picked = append(picked, e)
 		}
-		t, err := loadEvalTarget(e)
-		if err != nil {
-			run.Entries = append(run.Entries, EvalEntry{ID: e.ID, Error: err.Error()})
+	}
+	job.setPhase(phaseEvalLoad, len(picked))
+	loaded := make([]*evalTarget, len(picked))
+	errs := make([]error, len(picked))
+	parallelIndex(len(picked), runtime.GOMAXPROCS(0), func(i int) {
+		defer job.step()
+		loaded[i], errs[i] = loadEvalTarget(picked[i])
+	})
+	var targets []*evalTarget
+	for i, t := range loaded {
+		if errs[i] != nil {
+			run.Entries = append(run.Entries, EvalEntry{ID: picked[i].ID, Error: errs[i].Error()})
 			run.Skipped++
 			continue
 		}
@@ -515,14 +566,15 @@ func runEvaluation(ids []string, label string, holdout bool) (*EvalRun, error) {
 	var grouping *LookGrouping
 	if holdout {
 		logger().Info("evaluate: leave-one-out 用の学習データを作成中", "boards", len(h.Entries))
-		holdoutKNN = holdoutPredictors(h.Entries, func(e HistoryEntry) string { return e.ID })
+		samples := holdoutSamples(h.Entries, job)
+		holdoutKNN = holdoutPredictors(h.Entries, samples, func(e HistoryEntry) string { return e.ID }, job, phaseEvalHoldout)
 		run.ManualHoldout = &EvalMetrics{}
 		run.AutoHoldout = &EvalMetrics{}
 
 		// **見た目ホールドアウト＝目標（どんな盤でも読む）に対する実力。**
 		// 何を同じ盤とみなすかは機械が束ねる。足りない組の助け合いだけを測る
 		// （初回は局面数の 2 乗に比例して数分かかる）
-		g, err := machineLookGroups(h.Entries)
+		g, err := machineLookGroups(h.Entries, job)
 		if err != nil {
 			return nil, err
 		}
@@ -530,73 +582,46 @@ func runEvaluation(ids []string, label string, holdout bool) (*EvalRun, error) {
 		run.UnseenGroups, run.UnseenThreshold, run.UnseenCalibrated = g.Groups, g.Threshold, g.Calibrated
 		logger().Info("evaluate: 見た目を機械で束ねました", "groups", g.Groups,
 			"threshold", fmt.Sprintf("%.3f", g.Threshold), "calibrated", g.Calibrated, "measured", g.Measured)
-		lookKNN = holdoutPredictors(h.Entries, func(e HistoryEntry) string {
+		lookKNN = holdoutPredictors(h.Entries, samples, func(e HistoryEntry) string {
 			if k := g.Group[e.ID]; k > 0 {
 				return fmt.Sprintf("g%d", k)
 			}
 			return ""
-		})
+		}, job, phaseEvalUnseen)
 		if len(lookKNN) > 0 {
 			run.ManualUnseen = &EvalMetrics{}
 		}
 	}
 
-	bySource := map[string]*EvalDetectSummary{}
-	for i, t := range targets {
-		res := EvalEntry{ID: t.entry.ID, Source: t.entry.Source}
-
-		// 手動座標（格子線へ寄せたもの）。認識器そのものの成績
-		if g, _, err := recognizeGrid(t.img, p, suteme.WithRect(t.snap.Min.X, t.snap.Min.Y, t.snap.Max.X, t.snap.Max.Y)); err == nil {
-			res.Manual = gradeBoard(t.want, g)
-		} else {
-			res.Error = err.Error()
-		}
-
-		// 自動検出。検出できなければ 0/81
-		g, dbg, err := recognizeGrid(t.img, p)
-		if err == nil && dbg != nil {
-			res.Detect = gradeDetect(dbg.Region, dbg.RegionSource, dbg.Confidence, true, t.entry.BoardBounds)
-			res.Auto = gradeBoard(t.want, g)
-		} else {
-			// 棄却された候補の位置と信頼度も残す。次の版で拾えるように
-			// なったかを追えるようにするため（0/81 という結果だけでは分からない）
-			if br := detect.DetectBoard(t.img); br != nil {
-				res.Detect = gradeDetect(br.Bounds, suteme.RegionFromDetect,
-					detect.ValidateBoard(t.img, br), false, t.entry.BoardBounds)
-			}
-			res.Auto = missedBoard(t.want)
-		}
-
-		// 見た目ホールドアウトは**手動座標だけ**で測る。盤面検出は学習データに
-		// 依存しないので、自動で測っても局面ホールドアウトと同じ数字になる
+	// 局面ごとの測定は互いに独立なので並列に回し、**集計は局面の順に**足す
+	job.setPhase(phaseEvalBoards, len(targets))
+	results := make([]EvalEntry, len(targets))
+	workers := evalWorkers()
+	if _, ok := p.(recognize.ConcurrentPredictor); !ok {
+		workers = 1
+	}
+	parallelIndex(len(targets), workers, func(i int) {
+		defer job.step()
+		id, group := targets[i].entry.ID, 0
 		if grouping != nil {
-			if k := grouping.Group[t.entry.ID]; k > 0 {
-				res.Group = k
-				if kn, ok := lookKNN[fmt.Sprintf("g%d", k)]; ok {
-					mu := EvalMetrics{}
-					if g, _, err := recognizeGrid(t.img, kn, suteme.WithRect(t.snap.Min.X, t.snap.Min.Y, t.snap.Max.X, t.snap.Max.Y)); err == nil {
-						mu = gradeBoard(t.want, g)
-					}
-					res.ManualUnseen = &mu
-					run.ManualUnseen.add(mu)
-				}
-			}
+			group = grouping.Group[id]
 		}
+		res := evaluateBoard(targets[i], p, holdoutKNN[id], lookKNN[fmt.Sprintf("g%d", group)])
+		res.Group = group
+		results[i] = res
+		logger().Info(fmt.Sprintf("evaluate [%d/%d] %s: 手動 %d/81 自動 %d/81 検出 %s",
+			i+1, len(targets), id, res.Manual.OK, res.Auto.OK, res.Detect.describe()))
+	})
 
-		if kn, ok := holdoutKNN[t.entry.ID]; ok {
-			mh := EvalMetrics{}
-			if g, _, err := recognizeGrid(t.img, kn, suteme.WithRect(t.snap.Min.X, t.snap.Min.Y, t.snap.Max.X, t.snap.Max.Y)); err == nil {
-				mh = gradeBoard(t.want, g)
-			}
-			ah := missedBoard(t.want)
-			if g, _, err := recognizeGrid(t.img, kn); err == nil {
-				ah = gradeBoard(t.want, g)
-			}
-			res.ManualHoldout, res.AutoHoldout = &mh, &ah
-			run.ManualHoldout.add(mh)
-			run.AutoHoldout.add(ah)
+	bySource := map[string]*EvalDetectSummary{}
+	for _, res := range results {
+		if res.ManualUnseen != nil {
+			run.ManualUnseen.add(*res.ManualUnseen)
 		}
-
+		if res.ManualHoldout != nil {
+			run.ManualHoldout.add(*res.ManualHoldout)
+			run.AutoHoldout.add(*res.AutoHoldout)
+		}
 		run.Manual.add(res.Manual)
 		run.Auto.add(res.Auto)
 		src := bySource[res.Source]
@@ -621,15 +646,6 @@ func runEvaluation(ids []string, label string, holdout bool) (*EvalRun, error) {
 			}
 		}
 		run.Entries = append(run.Entries, res)
-		det := fmt.Sprintf("%.2fマス conf=%.2f", res.Detect.MaxShift, res.Detect.Confidence)
-		switch {
-		case !res.Detect.Candidate:
-			det = "候補なし"
-		case !res.Detect.Found:
-			det += "（棄却）"
-		}
-		logger().Info(fmt.Sprintf("evaluate [%d/%d] %s: 手動 %d/81 自動 %d/81 検出 %s",
-			i+1, len(targets), t.entry.ID, res.Manual.OK, res.Auto.OK, det))
 	}
 	// **人が引いた座標（ui）を先頭に置く。** 検出の実力に近いのはこちらで、
 	// api は「検出できた局面だけ」が集まる標本なので後ろでよい
@@ -644,12 +660,75 @@ func runEvaluation(ids []string, label string, holdout bool) (*EvalRun, error) {
 	}
 
 	// 盤面が写っていない画像。**誤検出はここでしか測れない**
-	run.Negative = evaluateNegatives(p)
+	run.Negative = evaluateNegatives(p, job)
 	run.Seconds = time.Since(start).Seconds()
 	if run.Label == "" {
 		run.Label = fmt.Sprintf("%s / %d サンプル", run.DataFile, run.Samples)
 	}
 	return run, nil
+}
+
+// evaluateBoard は 1 局面を測る。holdoutKNN はその局面を、lookKNN はその見た目の束を
+// 学習から外した k-NN（測らないなら nil）。束の番号（Group）は呼び出し側で入れる
+func evaluateBoard(t *evalTarget, p recognize.Predictor, holdoutKNN, lookKNN *recognize.KNN) EvalEntry {
+	res := EvalEntry{ID: t.entry.ID, Source: t.entry.Source}
+
+	// 手動座標（格子線へ寄せたもの）。認識器そのものの成績
+	if g, _, err := recognizeGrid(t.img, p, suteme.WithRect(t.snap.Min.X, t.snap.Min.Y, t.snap.Max.X, t.snap.Max.Y)); err == nil {
+		res.Manual = gradeBoard(t.want, g)
+	} else {
+		res.Error = err.Error()
+	}
+
+	// 自動検出。検出できなければ 0/81
+	g, dbg, err := recognizeGrid(t.img, p)
+	if err == nil && dbg != nil {
+		res.Detect = gradeDetect(dbg.Region, dbg.RegionSource, dbg.Confidence, true, t.entry.BoardBounds)
+		res.Auto = gradeBoard(t.want, g)
+	} else {
+		// 棄却された候補の位置と信頼度も残す。次の版で拾えるように
+		// なったかを追えるようにするため（0/81 という結果だけでは分からない）
+		if br := detect.DetectBoard(t.img); br != nil {
+			res.Detect = gradeDetect(br.Bounds, suteme.RegionFromDetect,
+				detect.ValidateBoard(t.img, br), false, t.entry.BoardBounds)
+		}
+		res.Auto = missedBoard(t.want)
+	}
+
+	// 見た目ホールドアウトは**手動座標だけ**で測る。盤面検出は学習データに
+	// 依存しないので、自動で測っても局面ホールドアウトと同じ数字になる
+	rect := suteme.WithRect(t.snap.Min.X, t.snap.Min.Y, t.snap.Max.X, t.snap.Max.Y)
+	if lookKNN != nil {
+		mu := EvalMetrics{}
+		if g, _, err := recognizeGrid(t.img, lookKNN, rect); err == nil {
+			mu = gradeBoard(t.want, g)
+		}
+		res.ManualUnseen = &mu
+	}
+
+	if holdoutKNN != nil {
+		mh := EvalMetrics{}
+		if g, _, err := recognizeGrid(t.img, holdoutKNN, rect); err == nil {
+			mh = gradeBoard(t.want, g)
+		}
+		ah := missedBoard(t.want)
+		if g, _, err := recognizeGrid(t.img, holdoutKNN); err == nil {
+			ah = gradeBoard(t.want, g)
+		}
+		res.ManualHoldout, res.AutoHoldout = &mh, &ah
+	}
+	return res
+}
+
+// describe は検出の結果をログ用の短い文にする
+func (d EvalDetect) describe() string {
+	switch {
+	case !d.Candidate:
+		return "候補なし"
+	case !d.Found:
+		return fmt.Sprintf("%.2fマス conf=%.2f（棄却）", d.MaxShift, d.Confidence)
+	}
+	return fmt.Sprintf("%.2fマス conf=%.2f", d.MaxShift, d.Confidence)
 }
 
 // appendEvalRun は実行結果を data/accuracy.json の先頭に足す。
@@ -667,7 +746,7 @@ func appendEvalRun(run *EvalRun) error {
 // handleEvaluate は評価を実行して結果を保存する（ループバック限定）。
 //
 // **同期で返す。** leave-one-out を付けると局面数に比例して数分かかる。
-// 進捗はサーバのログに出る。
+// 進み具合は `/api/progress` とサーバのログに出る。
 func handleEvaluate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
@@ -679,12 +758,16 @@ func handleEvaluate(w http.ResponseWriter, r *http.Request) {
 		Label string   `json:"label"`
 		// Holdout: その局面を学習から外した k-NN でも測るか
 		Holdout bool `json:"holdout"`
+		// Job は画面が付ける印。評価の間 `/api/progress?job=…` で進み具合を読む
+		Job string `json:"job"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		httpJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	run, err := runEvaluation(req.IDs, req.Label, req.Holdout)
+	job, endJob := startJob(req.Job)
+	defer endJob()
+	run, err := runEvaluation(req.IDs, req.Label, req.Holdout, job)
 	if err != nil {
 		httpJSONError(w, http.StatusBadRequest, err.Error())
 		return

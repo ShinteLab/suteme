@@ -158,7 +158,7 @@ ikkyoku などの使う側は `suteme.X`（認識する側）と `training.X`（
 | `training/server.go` | **学習用Webサーバ**: `Serve(port)`・APIハンドラ・履歴管理・UI embed |
 | `training/version.go` | **画面に出す版**: `/api/version`（版 + ビルド情報のコミット）|
 | `training/logger.go` | **ログの差し込み口**: `SetLogger`（受け口は `*slog.Logger` だけ。設定は持たない）|
-| `training/trainprogress.go` | **学習の進み具合**: 画面が付ける印（job）ごとの工程と件数・`/api/trainprogress` |
+| `training/progress.go` | **学習・評価の進み具合**: 画面が付ける印（job）ごとの工程と件数・`/api/progress` |
 | `training/session.go` | **解析中の画像（セッション）**: 出し入れ（`addSession` / `getSession`）・古いものを消す・消えたときの説明 |
 | `training/api.go` | **外部からの訓練データ登録**: アクセス制御・`/api/status`・`/api/settings`・`/api/register` |
 | `training/proxy.go` | **プロキシの裏での接続元**: ヘッダをたどって本当の接続元を割り出す・このマシンからかの判定（`isLocal`）・信頼するプロキシ（`-trusted-proxy`）|
@@ -359,6 +359,7 @@ SFEN 文字列を生成 → ValidatePieces で駒数検証
 | 188 局面で 600 秒に収まらなくなった（2026-09-13） | [`_docs/performance.md`](_docs/performance.md) |
 | 学習の速さ（1 局面 40s → 0.7s） | [`_docs/performance.md`](_docs/performance.md) |
 | 全件学習（252 局面 37s → 5s）と進み具合（2026-12-06） | [`_docs/performance.md`](_docs/performance.md) |
+| 評価の速さと進み具合（2026-12-23） | [`_docs/performance.md`](_docs/performance.md) |
 | 認識の速さ（1 枚 2.5s → 1.0s） | [`_docs/performance.md`](_docs/performance.md) |
 | 盤面検出の速さ（`DetectBoard` + `ValidateBoard`） | [`_docs/performance.md`](_docs/performance.md) |
 | 認識器を配る（どのファイルをセットにするか） | [`_docs/distribution.md`](_docs/distribution.md) |

@@ -190,7 +190,7 @@ func TestEvaluateSavedBoards(t *testing.T) {
 	})
 
 	// leave-one-out はここでは回さない（TestKNNHoldout が測っている）
-	run, err := runEvaluation(nil, "test", false)
+	run, err := runEvaluation(nil, "test", false, nil)
 	if err != nil {
 		t.Skipf("評価できません: %v", err)
 	}
@@ -238,7 +238,7 @@ func TestRunEvaluationSkipsIncomplete(t *testing.T) {
 		knn = savedKNN
 		modelLock.Unlock()
 	})
-	if _, err := runEvaluation(nil, "", false); err == nil ||
+	if _, err := runEvaluation(nil, "", false, nil); err == nil ||
 		!strings.Contains(err.Error(), "推論器") {
 		t.Fatalf("推論器なしでエラーにならない: %v", err)
 	}
@@ -249,7 +249,7 @@ func TestRunEvaluationSkipsIncomplete(t *testing.T) {
 	})
 	modelLock.Unlock()
 
-	_, err := runEvaluation(nil, "", false)
+	_, err := runEvaluation(nil, "", false, nil)
 	if err == nil || !strings.Contains(err.Error(), "評価できる局面がありません") {
 		t.Fatalf("座標の無い局面だけで評価が通った: %v", err)
 	}
@@ -308,9 +308,14 @@ func TestEvalGroupsDetectBySource(t *testing.T) {
 		modelLock.Unlock()
 	})
 
-	run, err := runEvaluation(nil, "", false)
+	job := &progressJob{}
+	run, err := runEvaluation(nil, "", false, job)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// 負例が無いので最後の工程は局面の測定。測り終えた数が揃っていること
+	if p := job.snapshot(); p.Phase != phaseEvalBoards || p.Done != 2 || p.Total != 2 {
+		t.Errorf("進み具合が合わない: %+v", p)
 	}
 	if len(run.DetectBySource) != 2 {
 		t.Fatalf("出所の数が %d（ui と api の 2 つのはず）: %+v", len(run.DetectBySource), run.DetectBySource)
