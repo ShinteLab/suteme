@@ -18,27 +18,28 @@ import パスは `github.com/ShinteLab/suteme`, `github.com/ShinteLab/suteme/tra
 **課題は `TODO.md` にまとめてある**（未解決のものはすべてそちら）。直したものの経緯と
 試して駄目だったものの記録は `_docs/history.md`（「資料」の節）。
 
-### リリース（`_cmd/version.go`）
+### 版上げ・リリース（`_cmd/build.go`）
 
 **suteme の版は `_cmd/version` が唯一の正**（中身は `0.2.6` のような `X.Y.Z` だけ）。
-タグ打ちは手でやらずに次のコマンドで行う（どのディレクトリから実行してもよい）:
+版上げもタグ打ちも手でやらず、`_cmd/build.go` 1 本でやる（ikkyoku と同じ wails3 スキルの標準の形。
+コマンドの名前と動きをそろえてある。標準ライブラリだけで書く）:
 
 ```
-go run _cmd/version.go          # v+今の版のタグがあれば patch を上げる。無ければ今の版のまま
-go run _cmd/version.go -bump    # patch / minor / major を対話で選ぶ（Enter = patch）
-go run _cmd/version.go 1.2.3    # 版を指定する
-go run _cmd/version.go -print   # 今の版を表示するだけ
+go run ./_cmd/build.go version -all    # 今の版・タグの有無・上がる先（引数なしは今の版だけ、-next は次の版だけ）
+go run ./_cmd/build.go deploy          # リリース: check → 版上げ → コミット → v+版のタグ
+go run ./_cmd/build.go deploy minor    # minor を上げてリリース（major・1.2.3 も）
+go run ./_cmd/build.go versionup       # 版上げとコミットだけ（タグは打たない。あとの deploy は同じ版で出す）
+go run ./_cmd/build.go check           # go.mod に replace が無いか・go build ./... が通るか
 ```
 
-やることは順に「go.mod に `replace` が無いか確かめる → `go build ./...` →
-`_cmd/version` を書き換えてそれだけをコミット（`chore: suteme X.Y.Z`）→ HEAD に軽量タグ `vX.Y.Z`」。
-途中で失敗したらそこで止まり、何も書き換えない。
-
-- **push はしない。** 最後に `git push origin <ブランチ> vX.Y.Z` を表示するので、それを手で流す
+- 引数なしの版上げは、`v`+今の版のタグがあれば patch +1、無ければ（まだ出していなければ）今の版のまま
+- **push はしない。** `deploy` が最後に `git push origin <ブランチ> vX.Y.Z` を表示するので、それを手で流す
   （push の前に使う側から取りに行かないこと。親の AGENTS.md）
-- 直前のリリースのあと何もコミットしていなければ何もしない（同じ中身で patch だけ上がるのを防ぐ）
-- 上げた先のタグがすでにあれば止まる（`_cmd/version` とタグがずれている。手で直す）
-- 未コミットの変更があれば知らせる（**タグのコミットには入らない**ので、先にコミットしておく）
+- コミットするのは `_cmd/version` だけ（`chore: suteme X.Y.Z`）。タグは最後に打つので、途中で失敗してもタグは残らない
+- 未コミットの変更があると `deploy` は止まる（`check` で見たものとタグの中身をそろえるため。追跡していないファイルは見ない）
+- 直前のリリースのあと何もコミットしていなければ何もしない（同じ中身で patch だけ上がるのを防ぐ。版や `minor` を書けば出せる）
+- 上げた先のタグがすでにあれば止まる（`_cmd/version` とタグがずれている。版を書いて出す）
+- 標準の `sync` / `install` / `dist` / `audit` / `ldflags` は無い（Wails のアプリもビルド情報のファイルも無いため）
 
 **版はコードから `suteme.Version()` で読める**（ルートの `version.go` が `_cmd/version` を `go:embed` する）。
 学習サーバはタブの右端に `suteme 0.2.7 (e8ba346)` の形で出す（`/api/version`。ローカル限定）。
@@ -167,7 +168,7 @@ ikkyoku などの使う側は `suteme.X`（認識する側）と `training.X`（
 | `training/orient.go` | **向き照合データの間引き**: `BuildOrientData`（配布用に学習データから抜く）|
 | `training/unslip.go` | **盤の縁の帯の教師データ**: 履歴の盤面座標から機械的に作る（新たなラベル付けは不要）|
 | `_cmd/suteme-training/` | 学習用Webサーバの起動コマンド（`training.ServeWith` を呼ぶ）・**ログの出力先**（標準エラー + `<データディレクトリ>/logs/` の日ごとのファイル。`logfile.go`）|
-| `_cmd/version.go` / `_cmd/version` | **リリース**: 版の更新・コミット・タグ打ち（`go run _cmd/version.go`）/ 版そのもの |
+| `_cmd/build.go` / `_cmd/version` | **版上げ・リリース**: 版の更新・コミット・タグ打ち（`go run ./_cmd/build.go`）/ 版そのもの |
 
 ---
 
