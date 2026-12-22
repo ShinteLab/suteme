@@ -2,7 +2,6 @@ package training
 
 import (
 	"math/rand"
-	"os"
 	"sync"
 	"testing"
 
@@ -30,8 +29,7 @@ func seededSamples(n int, seed int64) []recognize.TrainingSample {
 func TestTrainAndSaveConcurrentKeepsAllSamples(t *testing.T) {
 	chdirTemp(t)
 	modelLock.Lock()
-	knn, model, nnStale = nil, nil, false
-	gen0 := dataGen
+	knn = nil
 	modelLock.Unlock()
 
 	const callers, each = 8, 20
@@ -41,7 +39,7 @@ func TestTrainAndSaveConcurrentKeepsAllSamples(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			_, errs[i] = trainAndSave(seededSamples(each, int64(i+1)), false, nil)
+			_, errs[i] = trainAndSave(seededSamples(each, int64(i+1)), nil)
 		}(i)
 	}
 	wg.Wait()
@@ -66,39 +64,5 @@ func TestTrainAndSaveConcurrentKeepsAllSamples(t *testing.T) {
 			n = knn.Len()
 		}
 		t.Errorf("k-NN %d 件（%d 件のはず。最後に組み直した k-NN が全部を持っていない）", n, callers*each)
-	}
-	if dataGen-gen0 != callers {
-		t.Errorf("学習データの世代が %d 進んだ（%d のはず）", dataGen-gen0, callers)
-	}
-}
-
-// NN の学習が回っている間に NN を頼まれたら、学習データの更新だけをして NN は飛ばす
-// （数十分かかるものを 2 本重ねない・後の人を待たせない）
-func TestTrainAndSaveSkipsNNWhileAnotherRuns(t *testing.T) {
-	chdirTemp(t)
-	modelLock.Lock()
-	knn, model, nnStale = nil, nil, false
-	modelLock.Unlock()
-
-	nnMu.Lock() // 別の NN の学習が回っている
-	res, err := trainAndSave(seededSamples(4, 1), true, nil)
-	nnMu.Unlock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res["nn_busy"] != true {
-		t.Errorf("nn_busy = %v, want true", res["nn_busy"])
-	}
-	if _, err := os.Stat(modelFile); !os.IsNotExist(err) {
-		t.Errorf("NN が回っている最中なのに %s を作った", modelFile)
-	}
-	if _, err := os.Stat(dataFile); err != nil {
-		t.Errorf("NN を飛ばしたときも学習データは保存すること: %v", err)
-	}
-	modelLock.RLock()
-	built := knn != nil
-	modelLock.RUnlock()
-	if !built {
-		t.Error("NN を飛ばしたときも k-NN は組み直すこと")
 	}
 }

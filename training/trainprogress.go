@@ -26,7 +26,6 @@ const (
 	phaseMerge   = "merge"   // 既存の学習データと合わせて保存し、k-NN を組み直す
 	phaseStrip   = "strip"   // 盤の縁の帯（1マス滑りの判定器）を作り直す
 	phaseOrient  = "orient"  // 向き照合データ（配布用）を作り直す
-	phaseNN      = "nn"      // NN（比較用）を学習する（Done/Total = エポック）
 )
 
 // trainJob は 1 回の学習の進み具合。**nil でも呼べる**（印を付けずに呼ばれた学習・テスト）

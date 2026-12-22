@@ -56,7 +56,7 @@ Phase 2 から引き継いだもの（2026-09-28）と、AGENTS.md の「今後�
 
 - [ ] **v11（外周マスの切り出し・ずらす幅・8bit）にしたあとの作業**（2026-12-23。_docs/recognize.md「駒種認識 k-NN」の節）
       - **`_docs/` の、輝度の頃の数字を測り直す**: 成駒・向きの残り、`TestSameSourceEffect` /
-        `TestVarietyVsThickness` / `TestLearningCurve`（集め方の根拠）、NN（`model_v11.json`）の成績
+        `TestVarietyVsThickness` / `TestLearningCurve`（集め方の根拠）、NN（公開 API の `training.Train` で作るモデル）の成績
       - ikkyoku の配布セットを、登録の付け間違いを直した学習データで書き出し直す（ikkyoku 0.8.0 に焼き込んだのは
         直す前のもの。次に ikkyoku を出すとき）
 - [ ] **見た目LOO の駒種違いは `新人王戦吉池ｘ藤本` にまだ多い**（v10 で 5 局面に 31 件＝全体 114 件の 3 割弱。
