@@ -2,7 +2,7 @@
 
 k-NN・NN・シフト不変性・向きの回転照合・空の判定・認識の流れ。
 
-**AGENTS.md から移した記録。** 「〜」の節という参照は、AGENTS.md の「節の索引」で
+**AGENTS.md から移した記録。** 「〜」の節という参照は、[`README.md`](README.md) の「節の索引」で
 どのファイルにあるかを引くこと。
 
 ## シフト不変性（`ResizeGray` + `shiftOffsets`）
@@ -447,7 +447,7 @@ BoardColor で盤の地色を求める（画像ごとに1回）
   ↓
 NewBoardOrient で盤ごとの空判定の境目を決める（同上、1回。BoardEmptyCover）
   ↓
-各マス画像
+各マス画像（81マスを並列に読む。recognizeCells）
   ↓ BoardOrient.Classify(cell, 地色, Predictor)
   │   ClassifyCellDetailMax で 空/駒 を決め（画像処理）、
   │   駒の向きは Predictor との回転照合で決める
