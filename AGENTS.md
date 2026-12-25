@@ -65,7 +65,7 @@ import パスは `github.com/ShinteLab/suteme`, `github.com/ShinteLab/suteme/tra
 依存:
 
 - `github.com/goml/gobrain` — 駒種認識の NN
-- `github.com/ShinteLab/core/sfen`, `github.com/ShinteLab/core/usi` — **SFEN / USI の仕様。自前実装は持たない**
+- `github.com/ShinteLab/core/sfen` — **SFEN の仕様。自前実装は持たない**
   （`komadai.go` / `internal/recognize/recognize.go` から利用）
 - `github.com/ShinteLab/core/web` — 共有フロント資産。`training/server.go` が `embed.FS` を配信（`_docs/training-server.md`「共有フロント資産」）
 
