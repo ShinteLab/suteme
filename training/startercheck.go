@@ -9,7 +9,7 @@ import (
 )
 
 // CheckStarter は dir が**そのまま配ってよい入門用モデル**（`ExportStarter` の一式）か確かめる。
-// 配る zip を作る前に `_cmd/build.go dist` が呼ぶ（`suteme-training -check-starter`）。
+// 配る zip を作る前に `_cmd/build.go starter` が呼ぶ（`suteme-training -check-starter`）。
 //
 //   - 記録（`ExportInfoFile`）に描いた盤だけの印がある
 //   - 記録と、置いてあるファイルが過不足なく一致する（手元の学習データや前の版が混ざると一緒に配られる）

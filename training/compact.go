@@ -84,7 +84,9 @@ type ExportInfo struct {
 	PerClass int `json:"per_class"`
 	Keep     int `json:"keep,omitempty"`
 	// Source は中身の出所。**描いた盤だけなら `synth`**（`ExportStarter`）。手元の局面から作ったものは空。
-	Source      string   `json:"source,omitempty"`
+	Source string `json:"source,omitempty"`
+	// Version は入門用モデルの版（1 からの通し番号。**suteme の版とは別**。_docs/release.md）。無ければ 0。
+	Version     int      `json:"version,omitempty"`
 	Samples     int      `json:"samples"`
 	From        string   `json:"from"`
 	FromSamples int      `json:"from_samples"`

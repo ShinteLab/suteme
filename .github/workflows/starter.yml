@@ -1,0 +1,77 @@
+# 入門用モデル:盤を描くところから作り、リリースの下書きを作る。
+#
+# 版は suteme と別(_cmd/starter-model/version。1 からの通し番号)。モデルを変えたときだけ版を上げて main に入れ、
+# Actions の画面でこのワークフローを手で動かす。作り方とフォントは _cmd/build.go starter が決めている(手元と同じ手順)。
+#
+# タグ(starter-v<版>)は、下書きを公開したときに GitHub が打つ。
+# 公開するときは「Set as the latest release」のチェックを外す(最新は学習ツールのほうにしておく)。
+name: Starter model
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: starter
+  cancel-in-progress: false
+
+jobs:
+
+  starter:
+
+    # main に入っているものだけを配る
+    if: github.ref == 'refs/heads/main'
+
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write   # リリースの下書き
+
+    steps:
+
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Load variables
+        run: cat .github/variables >> "$GITHUB_ENV"
+
+      # 出した番号を使い回さない(下書きも含めて、同じ番号があれば止まる)
+      - name: Check version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(tr -d '[:space:]' < _cmd/starter-model/version)"
+          TAG="starter-v$VERSION"
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+            echo "::error::$TAG はもうあります。_cmd/starter-model/version を上げてください"
+            exit 1
+          fi
+          RELEASES="$(gh release list --limit 200 --json tagName --jq '.[].tagName')"
+          if grep -Fxq "$TAG" <<< "$RELEASES"; then
+            echo "::error::$TAG の下書きがもうあります。作り直すなら、その下書きを消してから動かしてください"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Build starter model
+        run: go run ./_cmd/build.go starter
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<'EOF'
+          盤面の読み取りの、最初の学習データです。コンピュータで描いた盤だけから作ってあり、中継やゲームの画面は 1 枚も使っていません。
+
+          学習ツール(suteme-training)とは版が別です。使い方は zip の中の README.txt を見てください。
+          EOF
+          gh release create "$TAG" "_dist/suteme-starter-$VERSION.zip" \
+            --draft --latest=false --target "$GITHUB_SHA" \
+            --title "入門用モデル $VERSION" --notes-file "$RUNNER_TEMP/notes.md"

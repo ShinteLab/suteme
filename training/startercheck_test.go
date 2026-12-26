@@ -9,7 +9,7 @@ import (
 
 // 配る zip に入れてよいのは、描いた盤だけの、そろっていて読めるモデルだけ。
 //
-// ⚠️ **ここが緩むと、中継やゲームの画面から作った学習データを公開しうる**（`_cmd/build.go dist` の関門）。
+// ⚠️ **ここが緩むと、中継やゲームの画面から作った学習データを公開しうる**（`_cmd/build.go starter` の関門）。
 func TestCheckStarter(t *testing.T) {
 	remove := func(name string) func(*testing.T, string) {
 		return func(t *testing.T, dir string) {

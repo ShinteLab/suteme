@@ -41,6 +41,8 @@ type StarterOptions struct {
 	Keep int
 	// Gzip は `.gz` を付けて圧縮して書く（ExportOptions.Gzip と同じ）。
 	Gzip bool
+	// Version は入門用モデルの版（`_cmd/starter-model/version`）。記録に残す。0 なら書かない（手元の試作）。
+	Version int
 }
 
 // ExportStarter は、カレントの描いた盤（`data/history.json` と画像）から入門用モデルを o.Dir に書き出す。
@@ -65,7 +67,7 @@ func ExportStarter(o StarterOptions) ([]ExportedFile, error) {
 			boards, len(samples), len(kept)),
 		strip: func(dst string) (int64, error) { return saveStripDataAs(dst, strips, o.Gzip) },
 		info: ExportInfo{
-			Keep: o.Keep, Source: synthSource,
+			Keep: o.Keep, Source: synthSource, Version: o.Version,
 			From: historyFile, FromSamples: len(samples), Gzip: o.Gzip,
 		},
 	})

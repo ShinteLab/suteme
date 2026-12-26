@@ -8,12 +8,13 @@
 //	go run ./_cmd/build.go versionup minor   minor を上げる（major・1.2.3 も。patch は引数なしと同じ）
 //	go run ./_cmd/build.go check             リリースしてよい状態か（go.mod に replace が無い・go build ./... が通る）
 //	go run ./_cmd/build.go deploy            リリース: check -> versionup -> v+版のタグ（minor・major・1.2.3 も。push しない）
-//	go run ./_cmd/build.go dist              配る zip を _dist/ に作る（学習ツール。-starter <ディレクトリ> で入門用モデルの zip も）
+//	go run ./_cmd/build.go dist              学習ツールの配る zip を _dist/ に作る
+//	go run ./_cmd/build.go starter           入門用モデルを盤を描くところから作り、配る zip を _dist/ に作る（版は suteme と別）
 //
 // ひな形（templates/build.go）との違い。suteme はライブラリで、Wails のアプリもビルド情報のファイルも無い:
 //   - 版は versionFile の 1 行だけで、ほかのファイルへ写さない。sync・install・audit・ldflags は無い
 //   - deploy はビルドしたものをどこにもコピーしない。使う側はタグの版を go get する
-//   - dist が作るのは学習ツール（_cmd/suteme-training）と入門用モデルの zip（下の「dist」）
+//   - dist が作るのは学習ツール（_cmd/suteme-training）の zip。入門用モデルの zip は starter（下の「starter」）
 //   - check は go.mod と go build を見る。deploy は版を書き換える前に check を通す（失敗しても何も残らない）
 //   - 直前のリリースのあと何もコミットしていなければ、引数なしでは版を上げない
 //
@@ -27,16 +28,22 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -60,7 +67,8 @@ commands:
   versionup [minor|major|X.Y.Z]   bump the version and commit (no argument: patch +1 if released; no tag)
   check                           check that go.mod has no replace and go build ./... passes
   deploy [minor|major|X.Y.Z]      check -> versionup -> tag v+version (does not push)
-  dist [-starter dir]             make the release zips in _dist/ (suteme-training, and the starter model in dir)
+  dist                            make the release zip of suteme-training in _dist/
+  starter [-fonts dir]            draw the boards, make the starter model and its release zip in _dist/ (own version)
 `
 
 func main() {
@@ -84,6 +92,8 @@ func main() {
 		err = cmdDeploy(args)
 	case "dist":
 		err = cmdDist(args)
+	case "starter":
+		err = cmdStarter(args)
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 	default:
@@ -199,7 +209,7 @@ func cmdVersionup(args []string) error {
 	if err := writeAndCommit(now, *to); err != nil {
 		return err
 	}
-	fmt.Printf("tag: skipped (deploy tags v%s)\n", to)
+	fmt.Printf("tag: not made (v%s is tagged when the PR is merged into main)\n", to)
 	return nil
 }
 
@@ -329,18 +339,11 @@ func cmdDeploy(args []string) error {
 // ---------------------------------------------------------------------------
 // dist
 
-// cmdDist は配る zip を作る。
+// cmdDist は学習ツールの配る zip（suteme-training-<版>_<OS>_<CPU>.zip）を作る。中身は exe・使い方・ライセンス表記。
 //
-//   - suteme-training-<版>_<OS>_<CPU>.zip … 学習ツールの exe・使い方・ライセンス表記
-//   - suteme-starter-<版>.zip … -starter の入門用モデル（`suteme-training -export-starter -gzip -out` の書き出し先）
-//
-// 入門用モデルは、できた exe 自身に確かめさせる（-check-starter。描いた盤だけのものでなければ止まる）。
-// **全部を確かめてから zip を書く**ので、途中で止まったときに片方だけできることは無い。
 // HEAD がその版のタグでないか、未コミットの変更があれば、名前に -dev を付ける（タグの中身と違うものを、その版として配らない）
 func cmdDist(args []string) error {
-	fl := flag.NewFlagSet("dist", flag.ExitOnError)
-	starter := fl.String("starter", "", "directory written by suteme-training -export-starter")
-	if err := parseArgs(fl, args, 0); err != nil {
+	if err := parseArgs(flag.NewFlagSet("dist", flag.ExitOnError), args, 0); err != nil {
 		return err
 	}
 	v, err := distVersion()
@@ -353,66 +356,23 @@ func cmdDist(args []string) error {
 	}
 	defer os.RemoveAll(tmp)
 
-	const tool, toolPkg = "suteme-training", "./_cmd/suteme-training"
-	exe := filepath.Join(tmp, tool)
-	if runtime.GOOS == "windows" {
-		exe += ".exe"
-	}
-	if err := buildTool(exe, toolPkg); err != nil {
+	exe, err := buildTool(tmp)
+	if err != nil {
 		return err
 	}
 	notices := filepath.Join(tmp, "THIRD_PARTY_LICENSES.txt")
 	if err := run("go", "run", "./_cmd/licenses.go", "-pkg", toolPkg, "-exe", exe, "-out", notices); err != nil {
 		return err
 	}
-	zips := []zipFile{{
-		name: fmt.Sprintf("%s-%s_%s_%s.zip", tool, v, runtime.GOOS, runtime.GOARCH),
+	return zipFile{
+		name: fmt.Sprintf("%s-%s_%s_%s.zip", toolName, v, runtime.GOOS, runtime.GOARCH),
 		files: []zipEntry{
 			{filepath.Base(exe), exe},
 			{"README.txt", "_cmd/release/suteme-training.txt"},
 			{"LICENSE.txt", "LICENSE"},
 			{"THIRD_PARTY_LICENSES.txt", notices},
 		},
-	}}
-
-	if *starter != "" {
-		// 確かめた後に中身が変わっても混ざらないよう、写したものを確かめて、それを入れる
-		model := filepath.Join(tmp, "starter")
-		if err := os.CopyFS(model, os.DirFS(*starter)); err != nil {
-			return err
-		}
-		if err := run(exe, "-check-starter", model); err != nil {
-			return err
-		}
-		z := zipFile{name: fmt.Sprintf("suteme-starter-%s.zip", v), files: []zipEntry{
-			{"README.txt", "_cmd/release/suteme-starter.txt"},
-			{"LICENSE.txt", "LICENSE"},
-		}}
-		entries, err := os.ReadDir(model)
-		if err != nil {
-			return err
-		}
-		for _, e := range entries {
-			z.files = append(z.files, zipEntry{"starter/" + e.Name(), filepath.Join(model, e.Name())})
-		}
-		zips = append(zips, z)
-	}
-
-	if err := os.MkdirAll(distDir, 0755); err != nil {
-		return err
-	}
-	for _, z := range zips {
-		path := filepath.Join(distDir, z.name)
-		if err := z.write(path); err != nil {
-			os.Remove(path)
-			return err
-		}
-		fmt.Println("dist:", path)
-	}
-	if *starter == "" {
-		fmt.Println("dist: no starter model (give -starter <dir> to make its zip)")
-	}
-	return nil
+	}.save()
 }
 
 // distVersion は zip の名前に付ける版。今のコミットがその版のタグそのものでなければ -dev を付ける
@@ -436,27 +396,257 @@ func distVersion() (string, error) {
 	return v.String() + "-dev", nil
 }
 
-// buildTool は配る exe を作る。
+const toolName, toolPkg = "suteme-training", "./_cmd/suteme-training"
+
+// buildTool は配る学習ツールの exe を dir に作り、その場所を返す。
 //
 // ⚠️ **手元のフォルダの名前や設定を exe に残さない。** -trimpath を付けないとソースの場所が、cgo を切らないと
 // 環境変数の CGO_LDFLAGS などが、-tags を空で渡さないと GOFLAGS（`go env -w` で書いたものも）のタグが、
 // そのままビルド情報に入る
-func buildTool(exe, pkg string) error {
-	cmd := exec.Command("go", "build", "-trimpath", "-tags=", "-ldflags=-s -w", "-o", exe, pkg)
+func buildTool(dir string) (string, error) {
+	exe := filepath.Join(dir, toolName)
+	if runtime.GOOS == "windows" {
+		exe += ".exe"
+	}
+	cmd := exec.Command("go", "build", "-trimpath", "-tags=", "-ldflags=-s -w", "-o", exe, toolPkg)
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	fmt.Println(">", strings.Join(cmd.Args, " "))
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("go build: %w", err)
+	return exe, runCmd(cmd)
+}
+
+// ---------------------------------------------------------------------------
+// starter
+//
+// 入門用モデル（描いた盤だけの学習データ。_docs/starter-model.md）を、盤を描くところから作って zip にする。
+//
+// **版は suteme と別に持つ**（starterVersionFile。1 からの通し番号）。モデルが変わるのは、下の作り方・フォント・
+// 描き方（_cmd/suteme-synth）・駒の特徴の取り方を変えたときだけで、学習ツールの版と一緒に上げると、
+// 中身が同じものに違う番号が付く。タグは starter-v<版>（v で始めないので、Go のモジュールの版とは混ざらない）。
+
+const (
+	starterDir         = "_cmd/starter-model"
+	starterVersionFile = starterDir + "/version"
+	starterFontsFile   = starterDir + "/fonts.txt"
+
+	// 作り方。⚠️ 変えたら starterVersionFile を上げる
+	starterBoards = 1200
+	starterSeed   = 11
+	starterKeep   = 36000
+)
+
+// cmdStarter は入門用モデルの配る zip（suteme-starter-<版>.zip）を作る。
+//
+// 作ったものは学習ツール自身に確かめさせる（-check-starter。描いた盤だけのものでなければ止まる）。
+// その版のタグがもうあるか、未コミットの変更があれば、名前に -dev を付ける（同じ番号で中身の違うものを配らない）
+func cmdStarter(args []string) error {
+	fl := flag.NewFlagSet("starter", flag.ExitOnError)
+	fonts := fl.String("fonts", "", "directory to keep the fonts in (fonts already there are checked and reused; default: download every time)")
+	if err := parseArgs(fl, args, 0); err != nil {
+		return err
+	}
+	v, err := starterVersion()
+	if err != nil {
+		return err
+	}
+	name := strconv.Itoa(v)
+	tag := "starter-v" + name
+	out, err := exec.Command("git", "tag", "--list", tag).Output()
+	if err != nil {
+		return fmt.Errorf("git tag --list %s: %w", tag, err)
+	}
+	st, err := dirty(".")
+	if err != nil {
+		return err
+	}
+	if len(bytes.TrimSpace(out)) > 0 || st != "" {
+		fmt.Printf("starter: tag %s already exists, or there are uncommitted changes; the zip is named -dev\n", tag)
+		name += "-dev"
+	}
+
+	tmp, err := os.MkdirTemp("", "suteme-starter-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	drawn, model, used := filepath.Join(tmp, "drawn"), filepath.Join(tmp, "starter"), filepath.Join(tmp, "fonts")
+	keep := *fonts
+	if keep == "" {
+		keep = filepath.Join(tmp, "download")
+	}
+	if err := prepareFonts(keep, used); err != nil {
+		return err
+	}
+
+	// suteme-synth は別のモジュールなので、その場所で動かす
+	synth := exec.Command("go", "run", ".", "-fonts", used, "-out", drawn,
+		"-n", strconv.Itoa(starterBoards), "-seed", strconv.Itoa(starterSeed))
+	synth.Dir = "_cmd/suteme-synth"
+	synth.Env = append(os.Environ(), "GOWORK=off")
+	if err := runCmd(synth); err != nil {
+		return err
+	}
+	exe, err := buildTool(tmp)
+	if err != nil {
+		return err
+	}
+	if err := run(exe, "-export-starter", "-gzip", "-keep", strconv.Itoa(starterKeep),
+		"-model-version", strconv.Itoa(v), "-out", model, drawn); err != nil {
+		return err
+	}
+	if err := run(exe, "-check-starter", model); err != nil {
+		return err
+	}
+	b, err := os.ReadFile(filepath.Join(model, "export.json"))
+	if err != nil {
+		return err
+	}
+	var info struct{ Version, Samples int }
+	if err := json.Unmarshal(b, &info); err != nil {
+		return err
+	}
+	if info.Version != v || info.Samples != starterKeep {
+		return fmt.Errorf("starter: the model says version %d with %d samples, want version %d with %d", info.Version, info.Samples, v, starterKeep)
+	}
+
+	z := zipFile{name: fmt.Sprintf("suteme-starter-%s.zip", name), files: []zipEntry{
+		{"README.txt", "_cmd/release/suteme-starter.txt"},
+		{"LICENSE.txt", "LICENSE"},
+	}}
+	entries, err := os.ReadDir(model)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		z.files = append(z.files, zipEntry{"starter/" + e.Name(), filepath.Join(model, e.Name())})
+	}
+	return z.save()
+}
+
+func starterVersion() (int, error) {
+	b, err := os.ReadFile(starterVersionFile)
+	if err != nil {
+		return 0, err
+	}
+	v, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || v < 1 {
+		return 0, fmt.Errorf("%s: not a version number (1, 2, 3, ...): %q", starterVersionFile, b)
+	}
+	return v, nil
+}
+
+// prepareFonts は starterFontsFile のフォントを used にそろえる。keep に無いものは取ってきて keep に置く。
+//
+// ハッシュが合うものだけを使う（取ってきたものも、前から置いてあったものも）。used には並べたものだけを入れるので、
+// keep にほかのフォントが混じっていても絵は変わらない
+func prepareFonts(keep, used string) error {
+	b, err := os.ReadFile(starterFontsFile)
+	if err != nil {
+		return err
+	}
+	for _, d := range []string{keep, used} {
+		if err := os.MkdirAll(d, 0755); err != nil {
+			return err
+		}
+	}
+	commit, n := "", 0
+	for line := range strings.Lines(string(b)) {
+		f := strings.Fields(line)
+		if len(f) == 0 || strings.HasPrefix(f[0], "#") {
+			continue
+		}
+		if len(f) != 2 || (commit == "") != (f[0] == "commit") {
+			return fmt.Errorf("%s: unexpected line: %q", starterFontsFile, line)
+		}
+		if commit == "" {
+			commit = f[1]
+			continue
+		}
+		name := path.Base(f[1])
+		src := filepath.Join(keep, name)
+		data, err := os.ReadFile(src)
+		if errors.Is(err, os.ErrNotExist) {
+			url := "https://raw.githubusercontent.com/google/fonts/" + commit + "/" + f[1]
+			fmt.Println("font:", url)
+			if data, err = download(url); err == nil {
+				err = checkSum(data, f[0], name)
+			}
+			if err == nil {
+				err = os.WriteFile(src, data, 0644)
+			}
+		} else if err == nil {
+			err = checkSum(data, f[0], src)
+		}
+		if err == nil {
+			err = os.WriteFile(filepath.Join(used, name), data, 0644)
+		}
+		if err != nil {
+			return err
+		}
+		n++
+	}
+	if n == 0 {
+		return fmt.Errorf("%s: no fonts", starterFontsFile)
+	}
+	fmt.Printf("font: %d fonts are ready\n", n)
+	return nil
+}
+
+func checkSum(data []byte, want, name string) error {
+	sum := sha256.Sum256(data)
+	if got := hex.EncodeToString(sum[:]); got != want {
+		return fmt.Errorf("font: %s is not the expected file (sha256 %s, want %s)", name, got, want)
 	}
 	return nil
 }
+
+// download は url の中身を取ってくる。途切れることがあるので 3 回まで試す
+func download(url string) ([]byte, error) {
+	var last error
+	for i := range 3 {
+		time.Sleep(time.Duration(i) * 2 * time.Second)
+		data, err := get(url)
+		if err == nil {
+			return data, nil
+		}
+		last = err
+	}
+	return nil, last
+}
+
+func get(url string) ([]byte, error) {
+	c := http.Client{Timeout: 2 * time.Minute}
+	res, err := c.Get(url)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s: %s", url, res.Status)
+	}
+	return io.ReadAll(res.Body)
+}
+
+// ---------------------------------------------------------------------------
+// zip
 
 type zipEntry struct{ name, path string }
 
 type zipFile struct {
 	name  string
 	files []zipEntry
+}
+
+// save は distDir に zip を書く。途中で失敗したら、書きかけを残さない
+func (z zipFile) save() error {
+	if err := os.MkdirAll(distDir, 0755); err != nil {
+		return err
+	}
+	path := filepath.Join(distDir, z.name)
+	if err := z.write(path); err != nil {
+		os.Remove(path)
+		return err
+	}
+	fmt.Println("dist:", path)
+	return nil
 }
 
 func (z zipFile) write(path string) error {
@@ -580,11 +770,14 @@ func dirty(path string) (string, error) {
 
 // run はコマンドを動かし、出力をそのまま流す
 func run(name string, args ...string) error {
-	cmd := exec.Command(name, args...)
+	return runCmd(exec.Command(name, args...))
+}
+
+func runCmd(cmd *exec.Cmd) error {
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	fmt.Println(">", name, strings.Join(args, " "))
+	fmt.Println(">", strings.Join(cmd.Args, " "))
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), err)
+		return fmt.Errorf("%s: %w", strings.Join(cmd.Args, " "), err)
 	}
 	return nil
 }
