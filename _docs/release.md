@@ -50,7 +50,7 @@ go run ./_cmd/build.go dist -starter <モデル>                                
 - 作るのは動かした OS の分だけ。Windows でしか試していない。exe に署名は無い
 
 **版はコードから `suteme.Version()` で読める**（ルートの `version.go` が `_cmd/version` を `go:embed` する）。
-学習サーバはタブの右端に `suteme 0.2.7 (e8ba346)` の形で出す（`/api/version`。ローカル限定）。
+学習サーバはタブの右端に `suteme 0.2.7 (3297fc2)` の形で出す（`/api/version`。ローカル限定）。
 - **`training` からは `_cmd/version` を直接埋め込めない**（`go:embed` はそのパッケージのディレクトリより下しか見ない）
   ので、ルートのパッケージで埋め込んで公開している
 - リリースの間のコミットでも版は直前のリリースのままなので、**ビルド情報があればコミットを添える**
