@@ -42,3 +42,4 @@ SUTEME_FONTS=<フォントのディレクトリ> GOWORK=off go test ./...
 ## 生成物
 
 **生成した画像はコミットしない。** いつでも作り直せる。
+入門用モデルにするには、出力先を `suteme-training -export-starter` に渡す（`../../_docs/starter-model.md`「書き出し方」）。

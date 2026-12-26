@@ -22,6 +22,7 @@
 | `negative.go` | **盤面が写っていない画像（負例）**: `data/negative/` に置くだけで登録・誤検出率の計測 |
 | `lookgroup.go` | **見た目を機械で束ねる**: 局面どうしの助け合いの控え（`data/look_pairs.json`）・完全連結で束ねる・評価の見た目LOO の束 |
 | `compact.go` | **配布用の書き出し**: `BuildCompactData` / `ExportCompact`（`dist/` に間引いた k-NN と帯）|
+| `starter.go` | **描いた盤だけの入門用モデルの書き出し**（公開用）: `ExportStarter`・比率を保つ間引き `thinKeepRatio` |
 | `orient.go` | **向き照合データの間引き**: `BuildOrientData`（配布用に学習データから抜く）|
 | `unslip.go` | **盤の縁の帯の教師データ**: 履歴の盤面座標から機械的に作る（新たなラベル付けは不要）|
 | `base.go` | **サーバをサブパスに載せる**（`-base`）: `NormalizeBase`・接頭辞を剥がす `withBase` |
@@ -62,3 +63,4 @@
 
 - **学習データを配ることは、盤の画像を配るのとほぼ同じ**（並べ直せば盤の絵になる）。配布は間引いて `dist/` へ。
   データディレクトリそのものへは書かない
+- **入門用モデル（`ExportStarter`）には描いた盤（出所 `synth`）だけを入れる。** 混じっていたら断る関門を緩めない

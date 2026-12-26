@@ -34,6 +34,8 @@
 | バイナリに埋め込んで配る（`embed.go`） | [`distribution.md`](distribution.md) |
 | 学習データのファイル形式（v4 = バイナリ） | [`distribution.md`](distribution.md) |
 | 描いた盤だけの入門用モデル（試作） | [`starter-model.md`](starter-model.md) |
+| 配る件数（描いた盤だけのモデル） | [`starter-model.md`](starter-model.md) |
+| 書き出し方（描いた盤だけのモデル。`-export-starter`） | [`starter-model.md`](starter-model.md) |
 | 自動検出で落ちる分（描いた盤だけのモデル） | [`starter-model.md`](starter-model.md) |
 | パッケージ分割の方針 | [`library-api.md`](library-api.md) |
 | 先後の割り当ては「手前が先手」で固定（規約） | [`library-api.md`](library-api.md) |

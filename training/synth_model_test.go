@@ -5,6 +5,8 @@ package training
 // **合否は判定しない。** 実データは評価にだけ使い（4 の B・C と教える分を除く）、何も書き込まない。
 //
 //	SUTEME_SYNTH_DIR      合成データのディレクトリ（学習サーバと同じ data/history.json と data/<id>.png）。無ければスキップ
+//	SUTEME_SYNTH_PACK     合成データの代わりに、書き出した入門用モデル（`ExportStarter`。.gz でもよい）をそのまま測る。
+//	                      間引きの指定は効かない
 //	SUTEME_DATA_DIR       実データのディレクトリ（`chdirToData`）
 //	SUTEME_SYNTH_PERCLASS 合成の k-NN を間引く 1 クラスあたりの件数（既定 CompactPerClass。0 で間引かない）
 //	SUTEME_SYNTH_KEEP     駒種の比率を保ったまま、この件数まで間引く（SUTEME_SYNTH_PERCLASS=0 と一緒に使う）
@@ -15,8 +17,10 @@ package training
 //	go test -run '^TestSynthModel$' -count=1 -timeout 20m -v ./training
 
 import (
+	"compress/gzip"
 	"encoding/csv"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -32,9 +36,6 @@ import (
 	"github.com/ShinteLab/suteme/internal/recognize"
 )
 
-// synthSource は合成した局面の出所
-const synthSource = "synth"
-
 // synthBoard は実データの 1 局面分の結果
 type synthBoard struct {
 	t            *evalTarget
@@ -44,9 +45,9 @@ type synthBoard struct {
 }
 
 func TestSynthModel(t *testing.T) {
-	dir := os.Getenv("SUTEME_SYNTH_DIR")
-	if dir == "" {
-		t.Skip("SUTEME_SYNTH_DIR が無いのでスキップ")
+	dir, packDir := os.Getenv("SUTEME_SYNTH_DIR"), os.Getenv("SUTEME_SYNTH_PACK")
+	if dir == "" && packDir == "" {
+		t.Skip("SUTEME_SYNTH_DIR も SUTEME_SYNTH_PACK も無いのでスキップ")
 	}
 	perClass := CompactPerClass
 	if v := os.Getenv("SUTEME_SYNTH_PERCLASS"); v != "" {
@@ -75,26 +76,29 @@ func TestSynthModel(t *testing.T) {
 	})
 
 	start := time.Now()
-	synth, strips, synthBoards := loadSynth(t, dir)
-	t.Logf("合成: %d 局面 / サンプル %d / 帯 %d（%s）", synthBoards, len(synth), len(strips), time.Since(start).Round(time.Millisecond))
+	var synth []recognize.TrainingSample
+	var strips []detect.StripSample
+	if packDir != "" {
+		perClass = 0
+		synth, strips = loadPack(t, packDir)
+		t.Logf("書き出したモデル: サンプル %d / 帯 %d（%s）", len(synth), len(strips), time.Since(start).Round(time.Millisecond))
+	} else {
+		var n int
+		synth, strips, n = loadSynth(t, dir)
+		t.Logf("合成: %d 局面 / サンプル %d / 帯 %d（%s）", n, len(synth), len(strips), time.Since(start).Round(time.Millisecond))
+	}
 	t.Logf("合成のクラス別: %s", classCounts(synth))
 	if perClass > 0 {
 		synth = BuildCompactData(synth, perClass)
 		t.Logf("1クラス %d 件に間引き: %d 件 %s", perClass, len(synth), classCounts(synth))
 	}
 	// 駒種の比率を保った間引き。描いた盤では、件数を駒種ごとに揃えると歩の割合が減り、歩の誤読が増える
-	if v := os.Getenv("SUTEME_SYNTH_KEEP"); v != "" {
+	if v := os.Getenv("SUTEME_SYNTH_KEEP"); v != "" && packDir == "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n <= 0 {
 			t.Fatalf("SUTEME_SYNTH_KEEP: %q", v)
 		}
-		if len(synth) > n {
-			kept := make([]recognize.TrainingSample, n)
-			for i := range kept {
-				kept[i] = synth[i*len(synth)/n]
-			}
-			synth = kept
-		}
+		synth = thinKeepRatio(synth, n)
 		t.Logf("比率を保って %d 件に間引き: %s", len(synth), classCounts(synth))
 	}
 	synthKNN := recognize.NewKNN(synth)
@@ -110,7 +114,7 @@ func TestSynthModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if abs, err := filepath.Abs(dir); err == nil {
+	if abs, err := filepath.Abs(dir); err == nil && dir != "" {
 		if same, err := sameDir(abs, realDir); err == nil && same {
 			t.Fatal("合成データと実データが同じディレクトリです")
 		}
@@ -175,6 +179,9 @@ func TestSynthModel(t *testing.T) {
 			b.auto = missedBoard(b.t.want)
 		}
 	})
+	if packDir != "" {
+		logReadTime(t, boards, synthKNN)
+	}
 	suteme.SetStripJudge(nil)
 	t.Logf("自動検出の認識 %s", time.Since(step).Round(time.Millisecond))
 
@@ -192,6 +199,59 @@ func TestSynthModel(t *testing.T) {
 		teachSynth(t, synth, boards)
 		t.Logf("教える計測 %s / 全体 %s", time.Since(step).Round(time.Millisecond), time.Since(start).Round(time.Millisecond))
 	}
+}
+
+// loadPack は書き出した入門用モデルを読む（.gz でも、そのままでも）。
+func loadPack(t *testing.T, dir string) ([]recognize.TrainingSample, []detect.StripSample) {
+	t.Helper()
+	open := func(name string) io.ReadCloser {
+		if f, err := os.Open(filepath.Join(dir, name)); err == nil {
+			return f
+		}
+		f, err := os.Open(filepath.Join(dir, name+".gz"))
+		if err != nil {
+			t.Fatalf("SUTEME_SYNTH_PACK: %v", err)
+		}
+		zr, err := gzip.NewReader(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return zr
+	}
+	f := open(recognize.DefaultDataFile)
+	defer f.Close()
+	data, err := recognize.ReadTrainingData(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := open(stripFile)
+	defer s.Close()
+	strips, err := detect.ReadStripData(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data.Samples, strips
+}
+
+// logReadTime は 1 枚を読む時間（中央値）を出す。40 局面を 1 枚ずつ読む。
+func logReadTime(t *testing.T, boards []*synthBoard, p recognize.Predictor) {
+	t.Helper()
+	n := min(40, len(boards))
+	rect, auto := make([]time.Duration, n), make([]time.Duration, n)
+	for k := range n {
+		b := boards[k*len(boards)/n].t
+		s := b.snap
+		at := time.Now()
+		recognizeGrid(b.img, p, suteme.WithRect(s.Min.X, s.Min.Y, s.Max.X, s.Max.Y))
+		rect[k] = time.Since(at)
+		at = time.Now()
+		recognizeGrid(b.img, p)
+		auto[k] = time.Since(at)
+	}
+	slices.Sort(rect)
+	slices.Sort(auto)
+	t.Logf("1 枚を読む時間（%d 局面の中央値）: 矩形を渡す %s / 盤を探す %s", n,
+		rect[n/2].Round(time.Millisecond), auto[n/2].Round(time.Millisecond))
 }
 
 // loadSynth は合成データのディレクトリへ移動して駒と帯のサンプルを作り、元の場所へ戻る。

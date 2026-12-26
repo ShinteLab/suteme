@@ -70,6 +70,9 @@ go run ./_cmd/suteme-training -export [-out dist] [-gzip] [-per-class 4000] [デ
 ⚠️ **worktree で走らせないこと**（学習データ `*.bin` が無いので「学習データがありません」で止まる。
 本体のチェックアウトをデータディレクトリに渡す）
 
+**描いた盤だけの入門用モデル（公開用）は別の口**: `-export-starter`（[`starter-model.md`](starter-model.md)「書き出し方」）。
+ファイルの形と名前は同じで、件数の減らし方（駒種の比率を保つ）と、中継やゲームの局面が混じっていたら断る所が違う。
+
 `ExportCompact(perClass)` が **`dist/` に配布セット（間引いた学習データと帯）を組む**。
 
 **配った先で端から端まで通した実測**（2026-09 の 1000/class。`LoadSFEN` ＝自動検出、確認済み30局面）:
