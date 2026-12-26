@@ -81,6 +81,8 @@ go run ./_cmd/suteme-training -export-starter -gzip -out <書き出し先> [-kee
   記録 `export.json` の `source` が `synth` になる。**公開用のビルドは、ここを見て描いた盤だけのモデルだと確かめられる**
 - ⚠️ **描いた盤でない局面が 1 つでも混じっていたら断る**（出所 `synth` 以外）。学習サーバの画面で描いた盤のディレクトリに
   局面を足すと、ここで止まる
+- 書き出したものが配ってよいかは `suteme-training -check-starter <書き出し先>` で確かめられる。配る zip にするのは
+  `_cmd/build.go dist -starter`（[`release.md`](release.md)「配る zip を作る」）
 - 同じ盤からは毎回同じ中身になる（記録の日時を除く）
 
 ## 土台にして育てる（2026-12-26）

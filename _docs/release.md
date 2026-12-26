@@ -23,7 +23,31 @@ go run ./_cmd/build.go check           # go.mod に replace が無いか・go bu
 - 未コミットの変更があると `deploy` は止まる（`check` で見たものとタグの中身をそろえるため。追跡していないファイルは見ない）
 - 直前のリリースのあと何もコミットしていなければ何もしない（同じ中身で patch だけ上がるのを防ぐ。版や `minor` を書けば出せる）
 - 上げた先のタグがすでにあれば止まる（`_cmd/version` とタグがずれている。版を書いて出す）
-- 標準の `sync` / `install` / `dist` / `audit` / `ldflags` は無い（Wails のアプリもビルド情報のファイルも無いため）
+- 標準の `sync` / `install` / `audit` / `ldflags` は無い（Wails のアプリもビルド情報のファイルも無いため）
+
+### 配る zip を作る（`dist`。2026-12-26）
+
+```
+go run ./_cmd/suteme-training -export-starter -gzip -out <モデル> <描いた盤>   # starter-model.md「書き出し方」
+go run ./_cmd/build.go dist -starter <モデル>                                # _dist/ に zip を 2 つ
+```
+
+| zip | 中身 |
+|---|---|
+| `suteme-training-<版>_<OS>_<CPU>.zip` | 学習ツールの exe・`README.txt`・`LICENSE.txt`・`THIRD_PARTY_LICENSES.txt` |
+| `suteme-starter-<版>.zip` | `starter/`（入門用モデルの 3 つのファイル）・`README.txt`・`LICENSE.txt` |
+
+- **入門用モデルは、できた exe 自身に確かめさせる**（`-check-starter`・`training.CheckStarter`）。描いた盤だけの印が無い・
+  記録に無いファイルがある・足りない・読めない・件数が記録と違う、のどれかなら、**zip を 1 つも書かずに止まる**
+- **同じモデルを ikkyoku の `dist -model` にも渡すこと**（焼き込むものと、育てるときの土台をそろえる）
+- **HEAD がその版のタグでないか、未コミットの変更があれば、名前に `-dev` が付く。** 公開するのは `-dev` の付かないものだけ。
+  `deploy` でタグを打った直後に作る
+- ⚠️ **`dist/` ではなく `_dist/`。** `dist/` は配布用の書き出し（手元の局面から作ったモデル）の行き先なので、
+  配ってよいものと混ぜない
+- 表記は `_cmd/licenses.go` が、できた exe に入っているものから毎回作る。文の無い依存が増えたら止まるので、
+  元のリポジトリから写して `_cmd/licenses/` に置き、`extras` に並べる。使い方の文は `_cmd/release/*.txt`
+- exe は cgo を切り、`-trimpath` で作る（手元のフォルダの名前や環境変数を残さない）。⚠️ **`go build` で作った exe を配らない**
+- 作るのは動かした OS の分だけ。Windows でしか試していない。exe に署名は無い
 
 **版はコードから `suteme.Version()` で読める**（ルートの `version.go` が `_cmd/version` を `go:embed` する）。
 学習サーバはタブの右端に `suteme 0.2.7 (e8ba346)` の形で出す（`/api/version`。ローカル限定）。

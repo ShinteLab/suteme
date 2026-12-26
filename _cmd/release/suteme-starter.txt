@@ -1,0 +1,22 @@
+suteme の入門用モデル
+
+将棋の盤面を読み取るための、最初の学習データです。コンピュータで描いた盤だけから作ってあり、
+中継やゲームの画面は 1 枚も使っていません。
+
+使い方
+  この zip の中の starter フォルダを、学習ツール（suteme-training）の学習データのフォルダに入れます。
+
+    D:\shogi-model\
+      starter\
+        export.json
+        strip_data_v1.bin.gz
+        training_data_v11.bin.gz
+
+  学習ツールを起動すると、これを土台にして、教えた局面を足していきます。
+  学習ツールは、このモデルと同じ版のものを使ってください。
+
+教え方
+  https://github.com/ShinteLab/ikkyoku/blob/main/_docs/grow-model.md
+
+ライセンス
+  LICENSE.txt（MIT License）

@@ -21,7 +21,7 @@
 | [`internal/classify/AGENTS.md`](internal/classify/AGENTS.md) | 空/先手/後手の分類器（画像処理だけ）|
 | [`internal/recognize/AGENTS.md`](internal/recognize/AGENTS.md) | 駒種の認識・向きの回転照合・入力ベクトル・学習データの形式 |
 | [`training/AGENTS.md`](training/AGENTS.md) | 学習・学習用サーバと画面・評価・配布用の書き出し |
-| [`_docs/release.md`](_docs/release.md) | **版上げ・リリースの手順**（`_cmd/build.go`）|
+| [`_docs/release.md`](_docs/release.md) | **版上げ・リリースの手順、配る zip の作り方**（`_cmd/build.go`）|
 | [`TODO.md`](TODO.md) | 未解決の課題（すべてここ）|
 
 ### 資料（`_docs/`）
@@ -138,7 +138,8 @@ ikkyoku などの使う側は `suteme.X`（認識する側）と `training.X`（
 | ほか | 役割 |
 |---|---|
 | `_cmd/suteme-training/` | 学習用Webサーバの起動コマンド（`training.ServeWith` を呼ぶ）・**ログの出力先**（標準エラー + `<データディレクトリ>/logs/` の日ごとのファイル。`logfile.go`）|
-| `_cmd/build.go` / `_cmd/version` | **版上げ・リリース**: 版の更新・コミット・タグ打ち（`go run ./_cmd/build.go`）/ 版そのもの |
+| `_cmd/build.go` / `_cmd/version` | **版上げ・リリース**: 版の更新・コミット・タグ打ち・配る zip（`go run ./_cmd/build.go`）/ 版そのもの |
+| `_cmd/licenses.go` / `_cmd/licenses/` / `_cmd/release/` | 配る zip に入れるライセンス表記を作る / 文が付いてこないものの写し / zip の `README.txt` |
 
 ## 守る約束
 

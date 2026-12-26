@@ -31,6 +31,9 @@ starter/
 # 配布用の書き出し（training/compact.go。学習データから作り直せる）
 dist/
 
+# 配る zip（_cmd/build.go dist）
+/_dist/
+
 # suteme-training のログ（データディレクトリの下。_cmd/suteme-training/logfile.go）
 logs/
 
