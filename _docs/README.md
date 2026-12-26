@@ -75,4 +75,4 @@
 | 対応画像タイプ | [`data-collection.md`](data-collection.md) |
 | 学習データの集め方（「同じ出所を厚く」） | [`data-collection.md`](data-collection.md) |
 | 直した課題の記録 | [`history.md`](history.md) |
-| 版上げ・リリース（`_cmd/build.go`） | [`release.md`](release.md) |
+| 版上げ・リリース・配る zip（`_cmd/build.go`） | [`release.md`](release.md) |

@@ -1,0 +1,24 @@
+suteme-training（盤面の読み取りを育てる学習ツール）
+
+ikkyoku などで読み取った局面をためて、自分用の認識器を作ります。画面はブラウザに出ます。
+
+使い方
+  1. この zip をどこかのフォルダに展開します
+  2. 学習データを置くフォルダを作ります（例: D:\shogi-model）
+  3. 別に配っている入門用モデルの zip の中の starter フォルダを、2 のフォルダに入れます
+  4. PowerShell で、展開したフォルダから次のように起動します
+       .\suteme-training.exe -addr localhost:8080 D:\shogi-model
+  5. ブラウザで http://localhost:8080 を開きます（終わるときは PowerShell で Ctrl+C）
+
+  -addr localhost:8080 は、ほかのパソコンからつなげないようにする指定です。省かないでください。
+
+教え方
+  https://github.com/ShinteLab/ikkyoku/blob/main/_docs/grow-model.md
+
+気をつけること
+  育てた認識器には、教えた画面の盤と駒の特徴が残っています。
+  中継やゲームの画面で育てたものを、公開したり人に渡したりしないでください。
+
+ライセンス
+  LICENSE.txt（suteme-training 自体。MIT License）
+  THIRD_PARTY_LICENSES.txt（含まれるライブラリとフォント）

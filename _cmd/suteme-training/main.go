@@ -4,6 +4,7 @@
 //	suteme-training [-addr localhost[:8080]] [-port 8080] [-base /st] [-trusted-proxy 192.168.1.10] [-log logs] [-log-level info] [データディレクトリ]
 //	suteme-training -export [-out dist] [-gzip] [-per-class 4000] [データディレクトリ]
 //	suteme-training -export-starter [-out dist] [-gzip] [-keep 36000] <描いた盤のディレクトリ>
+//	suteme-training -check-starter <書き出した入門用モデルのディレクトリ>
 //
 // -addr は待ち受けるアドレス（既定は空＝全インターフェース）。リバースプロキシの裏に置くなら
 // -addr localhost:8080 でループバックだけにする。ホストだけなら -port のポートを使う。
@@ -31,6 +32,8 @@
 // -export-starter は**描いた盤だけの入門用モデル**（公開用。_docs/starter-model.md）を書き出して終わる。
 // ディレクトリには `_cmd/suteme-synth` の出力先を渡す。描いた盤でない局面が混じっていたら断る。
 // 件数は -keep（合計。駒種の比率を保つ）。-out と -gzip は -export と同じ。
+//
+// -check-starter は、書き出した入門用モデルがそのまま配ってよいものか確かめて終わる（何も書かない。training.CheckStarter）。
 //
 // ログは標準エラーと、日ごとのファイル（既定は <データディレクトリ>/logs/suteme-training-YYYY-MM-DD.log）に出す。
 // -log で置き場所を変えられ（起動した場所からの相対）、-log - ならファイルには書かない。
@@ -60,6 +63,7 @@ func main() {
 	perClass := flag.Int("per-class", training.CompactPerClass, "-export で 1クラスあたりに残す件数")
 	starter := flag.Bool("export-starter", false, "サーバを起動せず、描いた盤だけの入門用モデルを書き出して終わる（ディレクトリは suteme-synth の出力先）")
 	keep := flag.Int("keep", training.StarterKeep, "-export-starter で残す件数の合計（駒種の比率は保つ）")
+	checkStarter := flag.Bool("check-starter", false, "サーバを起動せず、書き出した入門用モデルが配ってよいものか確かめて終わる")
 	out := flag.String("out", "", "-export / -export-starter の書き出し先（既定はデータディレクトリの下の dist）")
 	gz := flag.Bool("gzip", false, "-export / -export-starter で圧縮して書く（.gz。焼き込む側向け）")
 	logDir := flag.String("log", "", "ログファイルの置き場所（既定はデータディレクトリの下の logs。- ならファイルに書かない）")
@@ -69,6 +73,7 @@ func main() {
 		fmt.Fprintf(flag.CommandLine.Output(), "使い方: %s [-addr localhost[:8080]] [-port 8080] [-base /st] [-trusted-proxy 192.168.1.10] [データディレクトリ]\n", name)
 		fmt.Fprintf(flag.CommandLine.Output(), "        %s -export [-out dist] [-gzip] [-per-class %d] [データディレクトリ]\n", name, training.CompactPerClass)
 		fmt.Fprintf(flag.CommandLine.Output(), "        %s -export-starter [-out dist] [-gzip] [-keep %d] <描いた盤のディレクトリ>\n", name, training.StarterKeep)
+		fmt.Fprintf(flag.CommandLine.Output(), "        %s -check-starter <書き出した入門用モデルのディレクトリ>\n", name)
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -78,6 +83,17 @@ func main() {
 	}
 	if *export && *starter {
 		log.Fatal("-export と -export-starter は一緒に指定できません")
+	}
+	if *checkStarter {
+		if *export || *starter || flag.NArg() != 1 {
+			log.Fatal("-check-starter には、書き出した入門用モデルのディレクトリだけを指定します")
+		}
+		info, err := training.CheckStarter(flag.Arg(0))
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("描いた盤だけの入門用モデル: %d サンプル\n", info.Samples)
+		return
 	}
 	portSet := false
 	flag.Visit(func(f *flag.Flag) { portSet = portSet || f.Name == "port" })
