@@ -174,8 +174,8 @@ func TestRegisterFullReturns507(t *testing.T) {
 	}
 }
 
-// 盤面座標なしのエントリは samplesFromHistory が shiftAugment を作れず
-// 学習価値が 1/5 になる。しかもそれに学習時まで気付けないので登録時に断る
+// 盤面座標なしのエントリは samplesFromHistory が ずらしたクロップを作れず
+// 学習価値が 1/9 になる。しかもそれに学習時まで気付けないので登録時に断る
 func TestRegisterRequiresBounds(t *testing.T) {
 	chdirTemp(t)
 	resetSettings(t)

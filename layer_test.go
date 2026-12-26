@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -104,6 +105,12 @@ func internalImportViolations() ([]string, error) {
 	}
 	var out []string
 	for _, d := range dirs {
+		// パッケージだけを見る（internal/AGENTS.md のようなファイルは飛ばす）
+		if fi, err := os.Stat(d); err != nil {
+			return nil, err
+		} else if !fi.IsDir() {
+			continue
+		}
 		from := filepath.Base(d)
 		lf, ok := pkgLayers[from]
 		if !ok {

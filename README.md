@@ -48,7 +48,7 @@ sfen, err := suteme.LoadSFEN(img)
 go get github.com/ShinteLab/suteme
 ```
 
-`core` はタグ（`v0.2.0`）で引いている（2026-10-05。それまでは相対パスの `replace`）。
+`core` はタグ（`v0.5.0`）で引いている（2026-10-05。それまでは相対パスの `replace`）。
 `core` を手元で直しても、タグを打って `go.mod` を上げるまで `suteme` には入らない。
 
 ---
@@ -70,7 +70,7 @@ fmt.Println(board) // '/' 区切りの9段。手番・持ち駒・手数は付�
 `LoadSFEN` が返すのは**盤面部分だけ**。suteme の責務を「画像 → 盤面」に閉じてある。
 
 駒種の推論器はカレントディレクトリ、次に実行ファイルのディレクトリから自動で読む
-（`training_data_v6.bin` があれば k-NN、無ければ `model_v6.json` の NN）。
+（`training_data_v11.bin` があれば k-NN、無ければ `model_v11.json` の NN）。
 見つからなければ `ErrNoPredictor` を返す。
 
 ### 駒数の検証・持ち駒の推定まで
@@ -130,7 +130,7 @@ r, err := suteme.Recognize(img, suteme.WithRect(4, 1, 637, 703))
 r, _ := suteme.Recognize(img)
 
 fmt.Println(r.Debug)
-// region=(4,1)-(637,703) cell=70x78 src=detect conf=1.00 predictor=knn(k=5, samples=5265) <- ./training_data_v6.bin
+// region=(4,1)-(637,703) cell=70x78 src=detect conf=1.00 predictor=knn(k=1, samples=5265) <- ./training_data_v11.bin
 
 fmt.Print(r.Debug.Dump())        // 盤の形に並べた表記と確信度
 r.Debug.LowConfidenceCells(0.6)  // 怪しいマスだけ絞り込む
@@ -155,13 +155,17 @@ go run ./_cmd/suteme-training/ -port 8888
 # http://localhost:8888
 ```
 
-データ（`data/`・`training_data_v10.bin` など）は**起動したディレクトリ**に読み書きする。
+データ（`data/`・`training_data_v11.bin` など）は**起動したディレクトリ**に読み書きする。
 別の場所に置くなら位置引数で渡す（`go install` したバイナリを使う場合はこちら）。
 
 ```bash
 go install ./_cmd/suteme-training
 suteme-training -port 8888 D:/path/to/suteme-data
 ```
+
+ゼロからでなく**描いた盤だけの入門用モデルを土台に**始めるなら、書き出した一式（`-export-starter`）を
+データディレクトリの `starter/` に置く。最初の 1 枚から読め、教えた盤はその上に足されていく
+（[`_docs/starter-model.md`](_docs/starter-model.md)「土台にして育てる」）。
 
 リバースプロキシの裏に置くなら `-addr localhost:8888` でループバックだけで待ち受ける（ホストだけなら `-port` のポート）。
 サブパスに載せるなら `-base /st`（`http://localhost:8888/st/` で動く。プロキシは `/st` を付けたまま転送する）。
@@ -196,18 +200,11 @@ suteme-training -addr localhost:8888 -base /st D:/path/to/suteme-data
 自動分類と推論候補で埋まる）→ 履歴タブで「全選択」→「学習」。
 ズレていれば解析タブで盤面をドラッグ指定し、違うマスだけクリックして直す。
 
-学習データは `training_data_v6.bin` に累積し、k-NN はそこから即座に構築される
+学習データは `training_data_v11.bin` に累積し、k-NN はそこから即座に構築される
 （学習処理は要らない）。「学習」が数秒で終わるのはこのため。
-ファイルは float32 のバイナリで、JSON だった v3 に比べて 178MB → 36.5MB・
-読み込み 1.72s → 42ms（16605 サンプルでの実測）。
+ファイルは入力ベクトルを 8bit の整数で並べたバイナリ（1 サンプル 580 バイト。252 局面で 52MB）。
 **版を上げたときは旧ファイルを読まない。** 学習データは履歴の画像と正解 SFEN から
 全部作り直せるので、履歴タブで「全選択」→「学習」すればよい。
-
-比較用の gobrain NN（`model_v6.json`）は**既定では訓練しない**。
-訓練時間が累積サンプル数に比例して数十分かかるうえ、認識に使うのは k-NN だからで、
-必要なときだけ履歴タブの「NN（比較用）も学習し直す」を付ける。
-そのため `model_v6.json` は学習データより古いことがあり、画面では
-「NN（学習データより古い）」と断って表示する。
 
 ### 認識率を測る（評価タブ）
 
@@ -288,11 +285,11 @@ curl -F image=@board.png -F sfen="lnsgkgsnl/..." \
 - **API 経由のデータは「未確認」として入り、学習には使われない。**
   画像と SFEN の対応は機械には検証できないので、解析タブで人が一度見て
   保存し直すまで通さない
-- **履歴の上限（200 件）に達したら 507 で断る。古い局面は消さない**
+- **履歴の上限（300 件）に達したら 507 で断る。古い局面は消さない**
 
 ### 配布用に書き出す（認識器を配る）
 
-手元の学習データ全件（100MB 超）はそのまま配れないので、クラスごとに間引いた
+手元の学習データ全件（252 局面で 52MB）は大きく、読む時間も件数に比例するので、クラスごとに間引いた
 **配布セット**を書き出す。履歴タブの「配布用に書き出す」か、サーバを起動せずにコマンドで:
 
 ```bash
@@ -304,14 +301,14 @@ go run ./_cmd/suteme-training -export -gzip -out ../ikkyoku/_cmd/ikkyoku/model
 | オプション | |
 |---|---|
 | `-out <dir>` | 書き出し先（既定はデータディレクトリの下の `dist/`。起動した場所からの相対） |
-| `-gzip` | `.gz` を付けて圧縮して書く（約 24.8MB → 10.6MB。アプリに焼き込む側向け） |
-| `-per-class <n>` | 1 クラスに残す件数（既定 1000。250 で約 6MB・精度は下がる） |
+| `-gzip` | `.gz` を付けて圧縮して書く（約 21MB → 14.8MB。アプリに焼き込む側向け） |
+| `-per-class <n>` | 1 クラスに残す件数（既定 4000。少なくすると小さく速くなるが、初めて見る盤の精度は下がる） |
 
 書き出されるもの:
 
 | ファイル | 中身 |
 |---|---|
-| `training_data_v10.bin`（`-gzip` なら `.gz`） | 駒種の認識（k-NN）の学習データを間引いたもの |
+| `training_data_v11.bin`（`-gzip` なら `.gz`） | 駒種の認識（k-NN）の学習データを間引いたもの |
 | `strip_data_v1.bin`（`-gzip` なら `.gz`） | 盤の縁の判定データ（そのまま複製。無いと盤の位置が 1 マス滑ることがある） |
 | `export.json` | 書き出しの記録（日時・件数・元の学習データ）。受け取る側が新旧を比べるのに使う |
 
@@ -351,7 +348,7 @@ SFEN 盤面文字列 → 駒数の検証                                komadai.
 | 全マス一致（118局面、leave-one-out）| 95.0% |
 | 駒マスの駒種（同上）| 88.2% |
 
-**設計判断の根拠と実測値は [`_docs/`](_docs/) に全部書いてある**（守る約束の要点と資料の一覧は [AGENTS.md](AGENTS.md)）。
+**設計判断の根拠と実測値は [`_docs/`](_docs/) に全部書いてある**（守る約束と資料の一覧は [AGENTS.md](AGENTS.md)。パッケージごとの約束は各ディレクトリの `AGENTS.md`）。
 「なぜ正方形ではないのか」「なぜ分散で空判定してはいけないのか」といった、
 戻すと壊れる箇所の記録が入っているので、手を入れる前に読むこと。
 

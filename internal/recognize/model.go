@@ -34,7 +34,7 @@ func LoadModel(path string) (*Model, error) {
 // Predict はマス画像から駒を推論する
 func (m *Model) Predict(cell image.Image) (int, float64) {
 	input := CellToInput(cell)
-	output := m.NN.Update(input)
+	output := m.NN.Update(inputFloats(input))
 
 	bestClass := 0
 	bestConf := 0.0

@@ -10,7 +10,9 @@ import (
 
 	"github.com/ShinteLab/core/sfen"
 	"github.com/ShinteLab/suteme/internal/detect"
+	"github.com/ShinteLab/suteme/internal/imaging"
 	"github.com/ShinteLab/suteme/internal/recognize"
+	"github.com/ShinteLab/suteme/internal/region"
 )
 
 // ErrBoardNotFound は画像から盤面領域を特定できなかったことを表す
@@ -68,7 +70,7 @@ func defaultPredictor() (Predictor, error) {
 // 持ち駒や検証結果も要るなら Recognize を使う。
 //
 // 駒種の推論器はカレントディレクトリ、次に実行ファイルのディレクトリから
-// 自動で読み込む（training_data_v10.bin → k-NN 優先、無ければ model_v10.json）。
+// 自動で読み込む（training_data_v11.bin → k-NN 優先、無ければ model_v11.json）。
 // 明示的に指定する場合は SetPredictor / WithPredictor を使う。
 //
 // 既定では盤面の検証は行うがエラーにはしない。おかしい盤面をエラーにしたい場合は
@@ -115,6 +117,13 @@ func Recognize(img image.Image, opts ...Option) (*Result, error) {
 			return nil, err
 		}
 	}
+	// 輝度を 1 回だけ作り、検出・検証・認識で使い回す（_docs/performance.md「認識の速さ」）。
+	// 盤の矩形が分かっているなら、読むのは盤のまわりだけ
+	area := img.Bounds()
+	if cfg.region != nil {
+		area = region.AroundBoard(img, cfg.region)
+	}
+	img = imaging.WithGrayPlane(img, area)
 	br, conf, src := cfg.boardRegion(img)
 	if br == nil {
 		return nil, fmt.Errorf("%w（信頼度 %.0f%%）", ErrBoardNotFound, conf*100)

@@ -14,28 +14,29 @@ import (
 
 // 配布用の認識器を書き出す。
 //
-// **学習データ全件（114MB）は配れない。** GitHub は 100MB がハード上限で、
-// 受け取る側の推論も 1 局面 1.2 秒かかる。しかも中身は 24x24 の輝度そのもので、
-// **並べ直せば盤の絵になる**（_docs/distribution.md「認識器を配る」）。
+// **学習データは全件を配らず、クラスごとに間引く。** 全件は 52MB で、読む時間も件数に比例する。
+// しかも**学習データを配ることは、盤の画像を配るのとほぼ同じ**（_docs/distribution.md「認識器を配る」）。
 //
-// クラスごとに間引くと、同じサイズ帯では NN より強い。実測（30局面・
-// 手動座標・**その局面を学習済みの条件**なので絶対値は高く出る）:
-//
-//	model_v10.json + orient_data_v3.bin   8.7MB   90.8%
-//	間引き  250/class ( 2793件)          5.7MB   93.8%
-//	間引き 1000/class ( 8828件)           19MB   97.5%
-//	全件      (51932件)                  114MB   98.8%
-//
-// **向き照合データ（`orient_data_v3.bin`）は要らない。** 書き出すのは
+// **向き照合データ（`orient_data_v4.bin`）は要らない。** 書き出すのは
 // 学習データと同じ形式で、読む側は k-NN として構築する＝自分で照合できる。
 
-// CompactPerClass は配布用に残すクラスごとのサンプル数の既定値。
-// 上の表の 1000（19MB・97.5%）を採る。**空マスも残す**
+// CompactPerClass は配布用に残すクラスごとのサンプル数の既定値。**空マスも残す**
 // （k-NN は `ClassEmpty` との一致で空を確定するので、抜くと空判定が分類器頼みになる）。
-const CompactPerClass = 1000
+//
+// 実測（v11。誤りは見た目LOO 252 局面 / 24 束・検出した座標の 20412 マス中。大きさは -gzip、
+// 時間は 40 局面を矩形で渡した 1 枚の中央値）:
+//
+//	             誤り   空→駒   .gz      1 枚
+//	v10 1000     345     45     20.9MB   22ms
+//	4000         166     10     14.8MB   42ms
+//	全件         141      8       —      89ms
+//
+// 手動座標では 1000 → 2000 → 3000 → 4000 → 6000 と増やすほど誤りが減り、4000 から先は
+// 1000 件足しても 10 マス前後しか減らない。
+const CompactPerClass = 4000
 
 // distDir は書き出し先。**カレントに直接書かない。**
-// 名前は受け取る側でそのまま使える正式名（`training_data_v10.bin`）にするので、
+// 名前は受け取る側でそのまま使える正式名（`training_data_v11.bin`）にするので、
 // 同じディレクトリに置くと**手元の学習データ全件を上書きしてしまう**。
 const distDir = "dist"
 
@@ -77,13 +78,18 @@ const ExportInfoFile = "export.json"
 // ExportInfo は書き出しの記録。**受け取る側がいつのどの書き出しかを知るため**のもので、
 // 認識には使わない（ikkyoku は焼き込んだものと置いたものの新旧を Date で比べる）。
 type ExportInfo struct {
-	Date        time.Time `json:"date"`
-	PerClass    int       `json:"per_class"`
-	Samples     int       `json:"samples"`
-	From        string    `json:"from"`
-	FromSamples int       `json:"from_samples"`
-	Gzip        bool      `json:"gzip"`
-	Files       []string  `json:"files"`
+	Date time.Time `json:"date"`
+	// PerClass は駒種ごとの上限（`ExportCompactTo`）、Keep は比率を保って残した合計（`ExportStarter`）。
+	// 使わなかったほうは 0。
+	PerClass int `json:"per_class"`
+	Keep     int `json:"keep,omitempty"`
+	// Source は中身の出所。**描いた盤だけなら `synth`**（`ExportStarter`）。手元の局面から作ったものは空。
+	Source      string   `json:"source,omitempty"`
+	Samples     int      `json:"samples"`
+	From        string   `json:"from"`
+	FromSamples int      `json:"from_samples"`
+	Gzip        bool     `json:"gzip"`
+	Files       []string `json:"files"`
 }
 
 // ExportCompactTo は配布用の認識器を o.Dir に書き出す。
@@ -100,24 +106,55 @@ func ExportCompactTo(o ExportOptions) ([]ExportedFile, error) {
 	if o.PerClass <= 0 {
 		return nil, fmt.Errorf("1クラスあたりの件数は 1 以上にしてください")
 	}
-	dir := o.Dir
-	if dir == "" {
-		dir = distDir
-	}
-	if same, err := sameDir(dir, "."); err == nil && same {
-		return nil, fmt.Errorf("書き出し先がデータディレクトリと同じです（手元の学習データを上書きしてしまいます）: %s", dir)
+	dir, err := exportDir(o.Dir)
+	if err != nil {
+		return nil, err
 	}
 	data, path := loadExistingTrainingData()
 	if data == nil || len(data.Samples) == 0 {
 		return nil, fmt.Errorf("学習データがありません")
 	}
+	return writePack(dir, pack{
+		samples: BuildCompactData(data.Samples, o.PerClass),
+		note: fmt.Sprintf("駒種の認識（k-NN）。%s の %d 件から 1クラス %d 件まで間引いたもの",
+			path, len(data.Samples), o.PerClass),
+		// 帯はそのまま複製
+		strip: func(dst string) (int64, error) { return copyFileAs(stripFile, dst, o.Gzip) },
+		info: ExportInfo{
+			PerClass: o.PerClass, From: path, FromSamples: len(data.Samples), Gzip: o.Gzip,
+		},
+	})
+}
+
+// exportDir は書き出し先を決める（空なら `dist/`）。データディレクトリそのものは断る。
+func exportDir(dir string) (string, error) {
+	if dir == "" {
+		dir = distDir
+	}
+	if same, err := sameDir(dir, "."); err == nil && same {
+		return "", fmt.Errorf("書き出し先がデータディレクトリと同じです（手元の学習データを上書きしてしまいます）: %s", dir)
+	}
+	return dir, nil
+}
+
+// pack は書き出す配布セットの中身。
+type pack struct {
+	samples []recognize.TrainingSample
+	note    string
+	// strip は帯の教師データを dst に書き、大きさを返す。
+	// 無ければ os.IsNotExist のエラーを返す（判定器が無くても検出は動くので、帯なしで書き出す）
+	strip func(dst string) (int64, error)
+	// info の Date・Samples・Files は writePack が埋める
+	info ExportInfo
+}
+
+// writePack は配布セット（学習データ・帯・記録）を dir に書く。
+func writePack(dir string, p pack) ([]ExportedFile, error) {
+	if len(p.samples) == 0 {
+		return nil, fmt.Errorf("間引いた結果が空になりました")
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
-	}
-
-	compact := BuildCompactData(data.Samples, o.PerClass)
-	if len(compact) == 0 {
-		return nil, fmt.Errorf("間引いた結果が空になりました")
 	}
 	for _, name := range []string{recognize.DefaultDataFile, stripFile, ExportInfoFile} {
 		os.Remove(filepath.Join(dir, name))
@@ -126,27 +163,21 @@ func ExportCompactTo(o ExportOptions) ([]ExportedFile, error) {
 
 	// **受け取る側がそのまま使える名前で書く**（`LoadPredictor` は
 	// ファイル名を決め打ちで探す）。`dist/` に置くのは手元の全件を守るため
-	name := recognize.DefaultDataFile
-	if o.Gzip {
+	name, stripName := recognize.DefaultDataFile, stripFile
+	if p.info.Gzip {
 		name += ".gz"
+		stripName += ".gz"
 	}
 	dst := filepath.Join(dir, name)
-	if err := saveTrainingDataAs(dst, &recognize.TrainingData{Samples: compact}, o.Gzip); err != nil {
+	if err := saveTrainingDataAs(dst, &recognize.TrainingData{Samples: p.samples}, p.info.Gzip); err != nil {
 		return nil, err
 	}
 	out := []ExportedFile{{
-		Name: name, Path: dst, Bytes: fileSize(dst), Samples: len(compact),
-		Note: fmt.Sprintf("駒種の認識（k-NN）。%s の %d 件から 1クラス %d 件まで間引いたもの",
-			path, len(data.Samples), o.PerClass),
+		Name: name, Path: dst, Bytes: fileSize(dst), Samples: len(p.samples), Note: p.note,
 	}}
 
-	// 帯はそのまま複製。無ければ黙って飛ばす（判定器が無くても検出は動く）
-	stripName := stripFile
-	if o.Gzip {
-		stripName += ".gz"
-	}
 	stripDst := filepath.Join(dir, stripName)
-	if n, err := copyFileAs(stripFile, stripDst, o.Gzip); err == nil {
+	if n, err := p.strip(stripDst); err == nil {
 		out = append(out, ExportedFile{
 			Name: stripName, Path: stripDst, Bytes: n,
 			Note: "盤面検出の1マス滑りの補正。無いと 157/157 → 152/157 になる",
@@ -156,10 +187,8 @@ func ExportCompactTo(o ExportOptions) ([]ExportedFile, error) {
 	}
 
 	// 書き出しの記録は**最後に**書く（揃っていない途中の状態を「書き出し済み」と読ませない）。
-	info := ExportInfo{
-		Date: time.Now(), PerClass: o.PerClass, Samples: len(compact),
-		From: path, FromSamples: len(data.Samples), Gzip: o.Gzip,
-	}
+	info := p.info
+	info.Date, info.Samples = time.Now(), len(p.samples)
 	for _, f := range out {
 		info.Files = append(info.Files, f.Name)
 	}
@@ -174,8 +203,8 @@ func ExportCompactTo(o ExportOptions) ([]ExportedFile, error) {
 	out = append(out, ExportedFile{Name: ExportInfoFile, Path: infoPath, Bytes: int64(len(b)),
 		Note: "書き出しの記録（日時・件数）。受け取る側が新旧を比べるのに使う"})
 
-	logger().Info("Exported distribution set",
-		"dir", dir, "samples", len(compact), "perClass", o.PerClass, "gzip", o.Gzip)
+	logger().Info("Exported distribution set", "dir", dir, "samples", len(p.samples),
+		"perClass", info.PerClass, "keep", info.Keep, "source", info.Source, "gzip", info.Gzip)
 	return out, nil
 }
 

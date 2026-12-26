@@ -2,7 +2,8 @@
 // サーバ本体の実装は suteme/training パッケージにある。
 //
 //	suteme-training [-addr localhost[:8080]] [-port 8080] [-base /st] [-trusted-proxy 192.168.1.10] [-log logs] [-log-level info] [データディレクトリ]
-//	suteme-training -export [-out dist] [-gzip] [-per-class 1000] [データディレクトリ]
+//	suteme-training -export [-out dist] [-gzip] [-per-class 4000] [データディレクトリ]
+//	suteme-training -export-starter [-out dist] [-gzip] [-keep 36000] <描いた盤のディレクトリ>
 //
 // -addr は待ち受けるアドレス（既定は空＝全インターフェース）。リバースプロキシの裏に置くなら
 // -addr localhost:8080 でループバックだけにする。ホストだけなら -port のポートを使う。
@@ -17,7 +18,7 @@
 // -base はサーバを載せるパス。-base /st なら http://localhost:8080/st/ で動く
 // （プロキシは /st を付けたまま転送する。剥がして転送するなら -base は要らない）。
 //
-// データディレクトリ（data/・training_data_v10.bin など）を省略すると
+// データディレクトリ（data/・training_data_v11.bin など）を省略すると
 // カレントディレクトリを使う。training パッケージのパスはすべて
 // カレントディレクトリからの相対なので、起動時にそこへ移る。
 //
@@ -26,6 +27,10 @@
 // 認識器を焼き込んで配る側（ikkyoku の `task model:copy`）が、画面を開かずに
 // `dist/` を作るための口（2026-10-04）。-out で書き出し先を選べる（ikkyoku なら
 // `_cmd/ikkyoku/model` を指し、-gzip で exe に入れる大きさを抑える）。
+//
+// -export-starter は**描いた盤だけの入門用モデル**（公開用。_docs/starter-model.md）を書き出して終わる。
+// ディレクトリには `_cmd/suteme-synth` の出力先を渡す。描いた盤でない局面が混じっていたら断る。
+// 件数は -keep（合計。駒種の比率を保つ）。-out と -gzip は -export と同じ。
 //
 // ログは標準エラーと、日ごとのファイル（既定は <データディレクトリ>/logs/suteme-training-YYYY-MM-DD.log）に出す。
 // -log で置き場所を変えられ（起動した場所からの相対）、-log - ならファイルには書かない。
@@ -53,20 +58,26 @@ func main() {
 	trusted := flag.String("trusted-proxy", "", "信頼する別のマシンのプロキシ（IP か CIDR をカンマ区切り。localhost は常に信頼するので書かない）")
 	export := flag.Bool("export", false, "サーバを起動せず、配布用の認識器を dist/ に書き出して終わる")
 	perClass := flag.Int("per-class", training.CompactPerClass, "-export で 1クラスあたりに残す件数")
-	out := flag.String("out", "", "-export の書き出し先（既定はデータディレクトリの下の dist）")
-	gz := flag.Bool("gzip", false, "-export で圧縮して書く（.gz。焼き込む側向け）")
+	starter := flag.Bool("export-starter", false, "サーバを起動せず、描いた盤だけの入門用モデルを書き出して終わる（ディレクトリは suteme-synth の出力先）")
+	keep := flag.Int("keep", training.StarterKeep, "-export-starter で残す件数の合計（駒種の比率は保つ）")
+	out := flag.String("out", "", "-export / -export-starter の書き出し先（既定はデータディレクトリの下の dist）")
+	gz := flag.Bool("gzip", false, "-export / -export-starter で圧縮して書く（.gz。焼き込む側向け）")
 	logDir := flag.String("log", "", "ログファイルの置き場所（既定はデータディレクトリの下の logs。- ならファイルに書かない）")
 	logLevel := flag.String("log-level", "info", "ログのレベル（debug / info / warn / error）")
 	flag.Usage = func() {
 		name := filepath.Base(os.Args[0])
 		fmt.Fprintf(flag.CommandLine.Output(), "使い方: %s [-addr localhost[:8080]] [-port 8080] [-base /st] [-trusted-proxy 192.168.1.10] [データディレクトリ]\n", name)
 		fmt.Fprintf(flag.CommandLine.Output(), "        %s -export [-out dist] [-gzip] [-per-class %d] [データディレクトリ]\n", name, training.CompactPerClass)
+		fmt.Fprintf(flag.CommandLine.Output(), "        %s -export-starter [-out dist] [-gzip] [-keep %d] <描いた盤のディレクトリ>\n", name, training.StarterKeep)
 		flag.PrintDefaults()
 	}
 	flag.Parse()
 	if flag.NArg() > 1 {
 		flag.Usage()
 		os.Exit(2)
+	}
+	if *export && *starter {
+		log.Fatal("-export と -export-starter は一緒に指定できません")
 	}
 	portSet := false
 	flag.Visit(func(f *flag.Flag) { portSet = portSet || f.Name == "port" })
@@ -114,12 +125,18 @@ func main() {
 	wd, _ := os.Getwd()
 	slog.Info("suteme-training", "data", wd, "log", logAt, "level", level.String())
 	if *export {
-		if err := exportCompact(training.ExportOptions{Dir: *out, PerClass: *perClass, Gzip: *gz}); err != nil {
+		if err := printExported(training.ExportCompactTo(training.ExportOptions{Dir: *out, PerClass: *perClass, Gzip: *gz})); err != nil {
 			log.Fatal(err)
 		}
 		return
 	}
-	log.Fatal(training.ServeWith(training.ServeOptions{Addr: listen, Base: *base, TrustedProxies: proxies}))
+	if *starter {
+		if err := printExported(training.ExportStarter(training.StarterOptions{Dir: *out, Keep: *keep, Gzip: *gz})); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	log.Fatal(training.ServeWith(training.ServeOptions{Addr: listen, Base: *base, TrustedProxies: proxies, LogDir: logAt}))
 }
 
 // listenAddr は -addr と -port から待ち受けるアドレス（host:port）を作る。
@@ -143,11 +160,10 @@ func listenAddr(addr, port string, portSet bool) (string, error) {
 	return net.JoinHostPort(host, port), nil
 }
 
-// exportCompact は配布用の書き出しをして、書いたファイルを並べる。
-// **中身は画面の「配布用に書き出す」と同じ**（`training.ExportCompact`）。
+// printExported は書き出したファイルを並べる。
+// **-export の中身は画面の「配布用に書き出す」と同じ**（`training.ExportCompact`）。
 // 出力先は -out（既定はデータディレクトリの下の `dist/`。手元の全件を上書きしないため。compact.go）。
-func exportCompact(o training.ExportOptions) error {
-	files, err := training.ExportCompactTo(o)
+func printExported(files []training.ExportedFile, err error) error {
 	if err != nil {
 		return fmt.Errorf("配布用に書き出せませんでした: %w", err)
 	}

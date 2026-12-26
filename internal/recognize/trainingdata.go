@@ -4,10 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"path/filepath"
 
@@ -16,40 +14,38 @@ import (
 
 // TrainingData は学習データ
 type TrainingData struct {
-	Samples []TrainingSample `json:"samples"`
+	Samples []TrainingSample
 }
 
+// TrainingSample は学習データの 1 件。
 type TrainingSample struct {
-	Input []float64 `json:"input"`
-	Label int       `json:"label"`
+	Input []uint8 // 入力ベクトル（`SampleInput`。長さ inputSize）
+	Label int     // クラス（label.go）
 }
 
-// 学習データファイル（v4）のバイナリ表現。
-//
-// **v3 まではこれを JSON で持っていたが、float64 1 個が 20 文字前後の
-// テキストになるので実測 16605 サンプルで 186MB あった**（576 × 16605 ≒
-// 956 万個の数値）。読むたびに全部を strconv で数値に戻すため、
-// 読み込み 1.8s・保存 0.8s かかっていた。同じ内容を float32 で並べれば
-// 38MB・0.1s 程度で済む。
+// 学習データファイルのバイナリ表現。
 //
 //	ヘッダ 16 バイト
 //	  magic     [8]byte  "SUTEMETD"
-//	  version   uint16   = 6
+//	  version   uint16   = 7
 //	  inputSize uint16   = 576
 //	  count     uint32   サンプル数
 //	以降 count 件
 //	  label     int32
-//	  input     [inputSize]float32
+//	  input     [inputSize]uint8
 //
-// すべてリトルエンディアン。
+// すべてリトルエンディアン。v10 までは input が float32 だった（1 件 2.3KB → 580 バイト）。
 //
-// **version は入力ベクトルの表現が変わったら上げる。** ファイルの並びは同じでも、
-// 中身が別の特徴（v8 までの輝度 = 4、v9 の勾配方向 = 5、v10 の中央の切り出し = 6）なら読んではいけない。
+// **version は入力ベクトルの表現が変わったら上げる。** 中身が別の特徴（v8 までの輝度 = 4、
+// v9 の勾配方向 = 5、v10 の中央の切り出し = 6、v11 の 8bit と外周マスの切り出し = 7）なら読んではいけない。
 // 版はファイル名（`DefaultDataFile`）でも分けてあるが、**焼き込んで配る側は名前を通らない**
 // （`PredictorFrom`）ので、古い配布セットを新しいコードが黙って読むのをここで止める。
 const (
-	trainingDataVersion = 6
+	trainingDataVersion = 7
 	trainingDataHeader  = 16
+	trainingDataRecord  = 4 + inputSize
+	// trainingDataBlock は読み込むときに一度に確保する件数（`readTrainingData`）
+	trainingDataBlock = 4096
 )
 
 var trainingDataMagic = [8]byte{'S', 'U', 'T', 'E', 'M', 'E', 'T', 'D'}
@@ -92,15 +88,13 @@ func writeTrainingData(w io.Writer, data *TrainingData) error {
 		return err
 	}
 
-	buf := make([]byte, 4+inputSize*4)
+	buf := make([]byte, trainingDataRecord)
 	for _, s := range data.Samples {
 		if len(s.Input) != inputSize {
 			return fmt.Errorf("入力長が %d ではありません: %d", inputSize, len(s.Input))
 		}
 		binary.LittleEndian.PutUint32(buf, uint32(int32(s.Label)))
-		for i, v := range s.Input {
-			binary.LittleEndian.PutUint32(buf[4+i*4:], math.Float32bits(float32(v)))
-		}
+		copy(buf[4:], s.Input)
 		if _, err := w.Write(buf); err != nil {
 			return err
 		}
@@ -108,9 +102,7 @@ func writeTrainingData(w io.Writer, data *TrainingData) error {
 	return nil
 }
 
-// LoadTrainingData は学習データをファイルから読み込む。
-// v4 のバイナリと、v3 までの JSON の**どちらも読める**
-// （186MB の既存ファイルを捨てずに移行するため。書き出しは常に v4）。
+// LoadTrainingData は学習データをファイルから読み込む。版の違うファイルはエラーにする。
 func LoadTrainingData(path string) (*TrainingData, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -138,50 +130,31 @@ func readTrainingData(r io.Reader) (*TrainingData, error) {
 	}
 	count := int(binary.LittleEndian.Uint32(head[12:]))
 
-	data := &TrainingData{Samples: make([]TrainingSample, 0, count)}
-	buf := make([]byte, 4+n*4)
-	for i := 0; i < count; i++ {
-		if _, err := io.ReadFull(r, buf); err != nil {
-			return nil, fmt.Errorf("%d 件目が読めません: %w", i, err)
+	// 入力ベクトルは大きな塊にまとめて持つ（k-NN は全件を順に読むので、並んでいるほうが速い）。
+	// 件数はヘッダの言い値なので、一度に全部は確保しない（壊れたファイルで大きく取らない）
+	data := &TrainingData{}
+	buf := make([]byte, trainingDataRecord*trainingDataBlock)
+	for i := 0; i < count; {
+		k := min(count-i, trainingDataBlock)
+		if got, err := io.ReadFull(r, buf[:k*trainingDataRecord]); err != nil {
+			return nil, fmt.Errorf("%d 件目が読めません: %w", i+got/trainingDataRecord, err)
 		}
-		input := make([]float64, n)
-		for j := 0; j < n; j++ {
-			input[j] = float64(math.Float32frombits(binary.LittleEndian.Uint32(buf[4+j*4:])))
+		block := make([]uint8, k*inputSize)
+		for j := 0; j < k; j++ {
+			rec := buf[j*trainingDataRecord : (j+1)*trainingDataRecord]
+			in := block[j*inputSize : (j+1)*inputSize : (j+1)*inputSize]
+			copy(in, rec[4:])
+			data.Samples = append(data.Samples, TrainingSample{
+				Input: in,
+				Label: int(int32(binary.LittleEndian.Uint32(rec))),
+			})
 		}
-		data.Samples = append(data.Samples, TrainingSample{
-			Input: input,
-			Label: int(int32(binary.LittleEndian.Uint32(buf))),
-		})
+		i += k
 	}
 	return data, nil
 }
 
-// readTrainingDataJSON は v3 までの JSON 形式を読む。
-// **読んだ値は float32 に丸める。** v4 のファイルから読んだ場合と同じ値にしないと、
-// MergeSamples の重複判定が形式をまたいだときだけ効かなくなる（CellToInput 参照）。
-func readTrainingDataJSON(r io.Reader) (*TrainingData, error) {
-	var data TrainingData
-	if err := json.NewDecoder(r).Decode(&data); err != nil {
-		return nil, err
-	}
-	for _, s := range data.Samples {
-		for i := range s.Input {
-			s.Input[i] = fileio.Quantize(s.Input[i])
-		}
-	}
-	return &data, nil
-}
-
-// ReadTrainingData は学習データを io.Reader から読む。
-// バイナリ（現行）と旧 JSON のどちらでも読める（`LoadTrainingData` と同じ）。
+// ReadTrainingData は学習データを io.Reader から読む（`LoadTrainingData` と同じ）。
 func ReadTrainingData(r io.Reader) (*TrainingData, error) {
-	br := fileio.AsPeeker(r)
-	head, err := br.Peek(1)
-	if err != nil {
-		return nil, err
-	}
-	if head[0] == '{' {
-		return readTrainingDataJSON(br)
-	}
-	return readTrainingData(br)
+	return readTrainingData(fileio.AsPeeker(r))
 }

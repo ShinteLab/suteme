@@ -49,10 +49,10 @@ func writeSamples(t *testing.T, path string, samples []recognize.TrainingSample)
 func TestBuildCompactKeepsEmpty(t *testing.T) {
 	var samples []recognize.TrainingSample
 	for i := 0; i < 40; i++ {
-		samples = append(samples, sample(0, float64(i)))
+		samples = append(samples, sample(0, i))
 	}
 	for i := 0; i < 40; i++ {
-		samples = append(samples, sample(recognize.ClassEmpty, float64(100+i)))
+		samples = append(samples, sample(recognize.ClassEmpty, 100+i))
 	}
 
 	got := BuildCompactData(samples, 10)
@@ -78,7 +78,7 @@ func TestExportCompactWritesSet(t *testing.T) {
 
 	var samples []recognize.TrainingSample
 	for i := 0; i < 30; i++ {
-		samples = append(samples, sample(i%3, float64(i)))
+		samples = append(samples, sample(i%3, i))
 	}
 	writeSamples(t, recognize.DefaultDataFile, samples)
 	writeStrip(t)

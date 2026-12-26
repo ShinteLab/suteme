@@ -140,8 +140,13 @@ func hasValidToken(r *http.Request, token string) bool {
 //   - **削除（DELETE）すべて**: 履歴の局面・負例・評価の記録。手で付けた正解は作り直せない
 //   - **配布用の書き出し**（`/api/export`）: サーバのファイルを書き換え、書き出した学習データは盤の画像を配るのとほぼ同じ
 //   - **API タブの設定**（`/api/settings`）: 開くと、外の人が自分で公開範囲を広げられる。トークンも見える
+//   - **ログの置き場所**（`/api/logdir`）: サーバのマシンのパス。外から見る人には読めないうえ、ユーザ名などが出る
 func adminOnly(r *http.Request) bool {
-	return r.Method == http.MethodDelete || r.URL.Path == "/api/settings" || r.URL.Path == "/api/export"
+	switch r.URL.Path {
+	case "/api/settings", "/api/export", "/api/logdir":
+		return true
+	}
+	return r.Method == http.MethodDelete
 }
 
 // adminOnlyMessage は管理の操作を外から頼まれたときの説明
@@ -273,6 +278,15 @@ func handleAccess(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]bool{"local": isLocal(r)})
 }
 
+// logDir はログファイルの置き場所（ServeOptions.LogDir）。空ならファイルに書いていない
+var logDir string
+
+// handleLogDir はログファイルの置き場所を返す（API タブに出す。このマシンからだけ。adminOnly）
+func handleLogDir(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"dir": logDir})
+}
+
 // SavedFromLocal は、このマシンから保存した局面の `HistoryEntry.SavedFrom`
 const SavedFromLocal = "local"
 
@@ -304,8 +318,8 @@ func newToken() string {
 //	bounds_by      座標の出どころ（任意。"detect" / "manual"。既定は不明）
 //
 // **盤面座標は必須。** 座標なしのエントリは samplesFromHistory が
-// DetectBoard に頼るうえ shiftAugment のずらしを作らないので、学習価値が
-// 1/5 になる。しかもその事実に学習を押すまで気付けない。送り手（ikkyoku）は
+// DetectBoard に頼るうえ ずらしたクロップ（`shiftOffsets`）を作らないので、学習価値が
+// 1/9 になる。しかもその事実に学習を押すまで気付けない。送り手（ikkyoku）は
 // suteme の盤面認識を通した座標を持っているので、必須にして困らない。
 //
 // **`bounds_by` は名乗らなければ「不明」。自動検出とみなさない。**

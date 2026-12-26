@@ -123,13 +123,17 @@ func loadNegativeImage(id string) (image.Image, error) {
 // 数えると誤検出率が実態より良く見える。
 //
 // 負例が 1 枚も無ければ nil を返す（記録に空の欄を作らない）。
-func evaluateNegatives(p recognize.Predictor) *NegativeEval {
+func evaluateNegatives(p recognize.Predictor, job *progressJob) *NegativeEval {
 	ids := negativeIDs()
 	if len(ids) == 0 {
 		return nil
 	}
 	ev := &NegativeEval{}
-	for _, id := range ids {
+	job.setPhase(phaseEvalNegative, len(ids))
+	for i, id := range ids {
+		if i > 0 {
+			job.step()
+		}
 		img, err := loadNegativeImage(id)
 		if err != nil {
 			logger().Warn("evaluate: 負例を読めません", "id", id, "err", err)

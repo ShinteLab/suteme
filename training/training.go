@@ -6,9 +6,9 @@
 package training
 
 import (
-	"encoding/binary"
+	"bytes"
 	"encoding/json"
-	"math"
+	"hash/fnv"
 	"math/rand"
 	"os"
 	"sort"
@@ -17,20 +17,10 @@ import (
 	"github.com/goml/gobrain"
 )
 
-// Train は学習データから gobrain FeedForward モデルを訓練する
+// Train は学習データから gobrain FeedForward モデルを訓練する。
+// 学習サーバは使わない（認識は k-NN）。小さなモデルを作って配る使う側のための公開 API。
+// 時間は全サンプル数に比例する（_docs/recognize.md「駒種認識 NN」）
 func Train(data *recognize.TrainingData) *recognize.Model {
-	return TrainWithProgress(data, nil)
-}
-
-// nnEpochs は NN の学習のエポック数
-const nnEpochs = 300
-
-// TrainWithProgress は Train と同じ学習を、エポックが終わるたびに epoch(1..nnEpochs) を呼びながら行う。
-// NN の学習は数十分かかるので、画面に何エポック目かを出すため。
-// **gobrain の Train を 1 エポックずつ呼ぶのは 300 エポックを一度に呼ぶのと同じ**
-// （中身はエポックの数だけ全パターンを順に流す for ループで、呼び出しをまたぐ状態は
-// 重みとモメンタムだけ＝どちらも FeedForward に残る）
-func TrainWithProgress(data *recognize.TrainingData, epoch func(int)) *recognize.Model {
 	if len(data.Samples) == 0 {
 		return nil
 	}
@@ -49,15 +39,10 @@ func TrainWithProgress(data *recognize.TrainingData, epoch func(int)) *recognize
 		if s.Label >= 0 && s.Label < numClasses {
 			output[s.Label] = 1.0
 		}
-		patterns[i] = [][]float64{s.Input, output}
+		patterns[i] = [][]float64{recognize.InputFloats(s.Input), output}
 	}
 
-	for i := range nnEpochs {
-		ff.Train(patterns, 1, 0.2, 0.5, false)
-		if epoch != nil {
-			epoch(i + 1)
-		}
-	}
+	ff.Train(patterns, 300, 0.2, 0.5, false)
 
 	return &recognize.Model{NN: ff}
 }
@@ -145,34 +130,13 @@ func MergeSamples(groups ...[]recognize.TrainingSample) []recognize.TrainingSamp
 }
 
 // sampleKey は入力ベクトルの内容ハッシュ（FNV-1a 64bit）
-func sampleKey(input []float64) uint64 {
-	const (
-		offset64 = 14695981039346656037
-		prime64  = 1099511628211
-	)
-	h := uint64(offset64)
-	var buf [8]byte
-	for _, v := range input {
-		binary.LittleEndian.PutUint64(buf[:], math.Float64bits(v))
-		for _, b := range buf {
-			h ^= uint64(b)
-			h *= prime64
-		}
-	}
-	return h
+func sampleKey(input []uint8) uint64 {
+	h := fnv.New64a()
+	h.Write(input)
+	return h.Sum64()
 }
 
-func equalInput(a, b []float64) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
+func equalInput(a, b []uint8) bool { return bytes.Equal(a, b) }
 
 // ClassDistribution はクラスごとのサンプル数を返す
 func ClassDistribution(samples []recognize.TrainingSample) map[string]int {

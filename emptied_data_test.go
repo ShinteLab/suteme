@@ -34,7 +34,7 @@ type emptiedCase struct {
 //
 // 画像は ikkyoku で撮った画像と追従の録画から `data/emptied/` に
 // 写したもの。中継・ゲーム画面の画像なので data/ と同じく gitignore で、
-// 無ければスキップする。推論器は全件の学習データ（`training_data_v10.bin`。
+// 無ければスキップする。推論器は全件の学習データ（`training_data_v11.bin`。
 // 無ければスキップ）。
 //
 //   - 字画の細い「と」が空きと読まれる中継（同じ局面で矩形が 1px 違う 1 枚は読めている）
@@ -104,7 +104,7 @@ func emptiedDistances(kn *recognize.KNN, img image.Image, r *Result, row, col in
 	}
 	up := kn.PieceDistance(cell) / recognize.EmptyDistNorm
 	down := kn.PieceDistance(imaging.Rotate180(cell)) / recognize.EmptyDistNorm
-	full := [2][]float64{recognize.CellToInputFull(cell), recognize.CellToInputFull(imaging.Rotate180(cell))}
+	full := [2][]uint8{recognize.CellToInputFull(cell), recognize.CellToInputFull(imaging.Rotate180(cell))}
 	best := recognize.NearestEmpty(kn, full)
 	return "piece(up/down)=" + ftoa(up) + "/" + ftoa(down) + " empty=" + ftoa(best/recognize.EmptyDistNorm)
 }

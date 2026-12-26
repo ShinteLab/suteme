@@ -232,3 +232,40 @@ func TestUnslipByJudgeIgnoresClippedStrip(t *testing.T) {
 		t.Errorf("切れた帯で窓が動いた: %v → %v", correct.Bounds, got.Bounds)
 	}
 }
+
+// **判定器には格子線へ合わせた窓を見せること**（`finishRegion`）。
+//
+// 教師データは合わせた窓から取るので、合わせる前の数px ずれた窓を見せると別のものを
+// 測ることになる。合わせる前の窓の帯だけを「盤の外」と覚えた判定器を渡し、
+// それでも窓が 1マス動かないことを確かめる。
+func TestFinishRegionJudgesAlignedWindow(t *testing.T) {
+	const bx, by, cw, ch = 60, 60, 40, 44
+	img := makeStripBoardImage(bx, by, cw, ch)
+	in := region.BoardRegionFromRect(bx+4, by+3, bx+4+cw*9, by+3+ch*9)
+	raw := snapToOuterFrame(img, unslipRegion(img, in))
+	aligned := SnapToGrid(img, raw)
+	if aligned.Bounds == raw.Bounds {
+		t.Fatalf("前提: 合わせる前後で窓が違うはず: %v", raw.Bounds)
+	}
+
+	strips := func(r image.Rectangle) (left, right []float64) {
+		w := r.Dx() / 9
+		return StripInput(img, image.Rect(r.Min.X, r.Min.Y, r.Min.X+w, r.Max.Y), true),
+			StripInput(img, image.Rect(r.Max.X, r.Min.Y, r.Max.X+w, r.Max.Y), true)
+	}
+	rawLeft, rawRight := strips(raw.Bounds)
+	left, right := strips(aligned.Bounds)
+	j := NewStripJudge([]StripSample{
+		{Input: rawLeft, Board: false}, {Input: rawRight, Board: true}, // 合わせる前の窓を見ると右へ動く
+		{Input: left, Board: true}, {Input: right, Board: false},
+	})
+	if got := unslipByJudge(img, raw, j); got.Bounds == raw.Bounds {
+		t.Fatal("前提: 合わせる前の窓を見せると動くはず")
+	}
+
+	SetStripJudge(j)
+	t.Cleanup(ResetStripJudge)
+	if got := finishRegion(img, in); got.Bounds != aligned.Bounds {
+		t.Errorf("正しい窓が動いた: %v, want %v", got.Bounds, aligned.Bounds)
+	}
+}

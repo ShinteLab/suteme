@@ -48,6 +48,7 @@ func TestAccessControlUIExternal(t *testing.T) {
 		{"配布用の書き出し", ui, http.MethodPost, "/api/export", http.StatusForbidden},
 		{"設定の読み出し（トークンが見える）", ui, http.MethodGet, "/api/settings", http.StatusForbidden},
 		{"設定の書き換え", ui, http.MethodPost, "/api/settings", http.StatusForbidden},
+		{"ログの置き場所（サーバのパス）", ui, http.MethodGet, "/api/logdir", http.StatusForbidden},
 		// API 登録は画面の公開とは別の設定に従う
 		{"画面を開いても API 登録は開かない", ui, http.MethodPost, "/api/register", http.StatusNotFound},
 		{"画面を開いても status は API の設定に従う", ui, http.MethodGet, "/api/status", http.StatusNotFound},

@@ -7,7 +7,7 @@ import (
 
 // k-NN は読み込み元とサンプル数を返す（どのデータで認識したかの切り分け用）。
 func TestKNNDebug(t *testing.T) {
-	kn := NewKNN([]TrainingSample{{Input: make([]float64, InputSize), Label: 0}})
+	kn := NewKNN([]TrainingSample{{Input: make([]uint8, InputSize), Label: 0}})
 	if kn == nil {
 		t.Fatal("NewKNN = nil")
 	}

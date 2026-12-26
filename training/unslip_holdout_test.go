@@ -21,7 +21,7 @@ import (
 //
 // 期待するのは「直る件数 ≧ 壊れる件数」。実測（140 局面、`unslipMargin`=0.2）は
 // 直った 2（`11f95abb` 0.85 → 0.14マス / `e0302032` 0.72 → 0.47マス）・
-// 壊れた 0 で、0.5マス以内が 136 → 138。
+// 壊れた 0 で、0.5マス以内が 136 → 138。2026-12-26 は 254 局面で 244 → 254（直った 10・壊れた 0）。
 //
 // data/ は .gitignore 対象なので、無ければスキップする。
 func TestUnslipHoldout(t *testing.T) {
@@ -57,8 +57,10 @@ func TestUnslipHoldout(t *testing.T) {
 			continue
 		}
 		b := e.BoardBounds
-		s := stripSamplesFromRegion(img, b.X1, b.Y1, b.X2, b.Y2)
-		if len(s) == 0 {
+		// 帯は実際の学習（`BuildStripData`）と同じ取り方にする。人が引いた枠のまま取ると、
+		// 判定器と検出側で見ている窓が違うことの害（正しい窓を 1マス動かす）が見えない
+		s, err := stripSamplesFromHistory(e)
+		if err != nil {
 			continue
 		}
 		ents = append(ents, ent{e.ID, img,

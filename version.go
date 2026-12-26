@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// version は suteme の版。リリース（go run _cmd/version.go）がこのファイルを書き換えて
+// version は suteme の版。リリース（go run ./_cmd/build.go deploy）がこのファイルを書き換えて
 // コミットし、そのコミットに v+版 のタグを打つので、タグの suteme ではタグと同じ値になる。
 //
 //go:embed _cmd/version

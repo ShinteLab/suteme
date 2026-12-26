@@ -37,12 +37,10 @@ const segSkipConfidence = 0.9
 func DetectBoard(img image.Image) *region.BoardRegion {
 	// 候補の検証・微調整が読む輝度を、画像全体ぶん先に作っておく（grayplane.go）
 	planed := imaging.WithGrayPlane(img, img.Bounds())
-	var gray *image.Gray
-	if _, ok := img.(*image.RGBA); ok {
-		// *image.RGBA なら RGBA への写しは元のままなので、検証用の輝度がそのまま
-		// `ConvertGray(img)` と同じ値になる（`TestRGBAGrayMatchesCopy`）
-		gray = imaging.RGBAGray(planed, img.Bounds())
-	} else {
+	// *image.RGBA なら検証用の輝度がそのまま `ConvertGray(img)` と同じ値になる
+	// （`TestRGBAGrayMatchesCopy`）
+	gray, ok := imaging.ExactGray(planed, img.Bounds())
+	if !ok {
 		gray = imaging.ConvertGray(img)
 	}
 	img = planed
@@ -91,22 +89,33 @@ func DetectBoard(img image.Image) *region.BoardRegion {
 	return finishRegion(img, best.br)
 }
 
-// finishRegion は検出した窓の仕上げ。前半 3 つは「1マスの滑り」を直すもので、
-// **効く場面が別々なので順に通す**。最後の 1 つは滑りではなく**再現性**のための
-// 工程で、どの窓に落ち着いたにせよ最後に格子線へ合わせ直す。
+// finishRegion は検出した窓の仕上げ。1・2・4 は「1マスの滑り」を直すもので、
+// **効く場面が別々なので順に通す**。3 は滑りではなく**再現性**のための
+// 工程で、どの窓に落ち着いたにせよ格子線へ合わせ直す。
 //
 //  1. `unslipRegion` … 画像からはみ出していたら 1マス内側へ戻す（幾何）
 //  2. `snapToOuterFrame` … 10本のうち最弱の線がはっきり強くなるなら乗り換える（線）
-//  3. `unslipByJudge` … 盤の縁の帯が盤らしいほうへ乗り換える（学習）
-//  4. `SnapToGrid` … 外枠を格子線へサブピクセルで合わせ直す（撮り方に依らせない）
+//  3. `SnapToGrid` … 外枠を格子線へサブピクセルで合わせ直す（撮り方に依らせない）
+//  4. `unslipByJudge` … 盤の縁の帯が盤らしいほうへ乗り換える（学習）。
+//     乗り換えたら、動かした先でもう一度 3 を通す
 //
-// 3 は帯の教師データ（`strip_data_v1.bin`）が無ければ**何もしない**ので、
-// 判定器を置いていない環境の挙動は 1・2・4 までと変わらない。
+// 4 は帯の教師データ（`strip_data_v1.bin`）が無ければ**何もしない**ので、
+// 判定器を置いていない環境の挙動は 1〜3 までと変わらない。
 //
-// **4 は必ず最後**。1〜3 が「どのマス目に乗るか」を決め、4 はその窓を
+// **判定器に渡す前に 3 を通すこと**（2026-12-26）。判定器の教師データは
+// 格子線へ合わせた窓から取る（`stripSamplesFromHistory`）ので、合わせる前の窓を
+// 見せると 0.1マスほどのずれだけで盤の縁を外と読み、**正しい窓を 1マス動かす**
+// （_docs/detect.md「盤面検出」）。
+//
+// **返す窓は必ず 3 を通ったもの**。1・2・4 が「どのマス目に乗るか」を決め、3 はその窓を
 // 動かさずに数px の位置だけを整える（探索は ±0.2マスなので 1マス動かせない）。
 func finishRegion(img image.Image, br *region.BoardRegion) *region.BoardRegion {
-	return SnapToGrid(img, unslipByJudge(img, snapToOuterFrame(img, unslipRegion(img, br)), defaultStripJudge()))
+	br = SnapToGrid(img, snapToOuterFrame(img, unslipRegion(img, br)))
+	moved := unslipByJudge(img, br, defaultStripJudge())
+	if moved == br {
+		return br // 乗り換えていない（合わせ直しても同じなので省く）
+	}
+	return SnapToGrid(img, moved)
 }
 
 // candTolCells は 2 つの候補を「同じ窓」とみなす差（マス単位）。
@@ -744,6 +753,8 @@ func pickWithSpacing(peaks []int, signal []int, count int, targetSpacing float64
 	bestSpacing := 0.0
 	bestOrigin := 0.0
 	bestSlots := make([]int, count)
+	slots := make([]int, count)
+	near := newNearestPeak(peaks)
 
 	for i := 0; i < n; i++ {
 		for j := i + 1; j < n; j++ {
@@ -768,23 +779,13 @@ func pickWithSpacing(peaks []int, signal []int, count int, targetSpacing float64
 				origin := float64(peaks[i])
 				found := 0
 				score := 0.0
-				slots := make([]int, count)
 
 				for k := 0; k < count; k++ {
 					expected := origin + float64(k)*spacing
-					bestDist := tolerance
-					bestIdx := -1
-					for idx, p := range peaks {
-						d := math.Abs(float64(p) - expected)
-						if d < bestDist {
-							bestDist = d
-							bestIdx = idx
-						}
-					}
-					if bestIdx >= 0 {
-						slots[k] = peaks[bestIdx]
+					if p, dist := near.at(expected); dist < tolerance {
+						slots[k] = p
 						found++
-						score += float64(signal[peaks[bestIdx]]) * (1 - pickTaper*bestDist/tolerance)
+						score += float64(signal[p]) * (1 - pickTaper*dist/tolerance)
 					} else {
 						slots[k] = -1
 					}
@@ -817,6 +818,55 @@ func pickWithSpacing(peaks []int, signal []int, count int, targetSpacing float64
 	}
 
 	return result, bestSpacing
+}
+
+// nearestPeak はピーク列（昇順）から、ある位置に最も近いピークを表で引く。
+//
+// **毎回すべてのピークを見て探すと、色の縞だけの画像で止まったようになる。** 投影が平らだと
+// 同じ値の並ぶ画素が全部ピークになり（800px 四方の縞で数百本）、`pickWithSpacing` がその 3 乗に
+// 比例する（_docs/performance.md「盤面検出の速さ」）。
+type nearestPeak struct {
+	peaks []int
+	// upTo[x] は位置 x 以下にあるピークの数
+	upTo []int
+}
+
+func newNearestPeak(peaks []int) nearestPeak {
+	t := nearestPeak{peaks: peaks}
+	if len(peaks) == 0 {
+		return t
+	}
+	t.upTo = make([]int, peaks[len(peaks)-1]+1)
+	k := 0
+	for x := range t.upTo {
+		for k < len(peaks) && peaks[k] <= x {
+			k++
+		}
+		t.upTo[x] = k
+	}
+	return t
+}
+
+// at は x に最も近いピークとその距離を返す（同じ距離なら手前のピーク）。
+// x はピークの位置から始まるので負にならない。ピークが無ければ距離は +Inf
+func (t nearestPeak) at(x float64) (int, float64) {
+	if len(t.peaks) == 0 {
+		return 0, math.Inf(1)
+	}
+	k := len(t.peaks)
+	if i := int(x); i < len(t.upTo) {
+		k = t.upTo[i]
+	}
+	if k == 0 {
+		return t.peaks[0], float64(t.peaks[0]) - x
+	}
+	p, d := t.peaks[k-1], x-float64(t.peaks[k-1])
+	if k < len(t.peaks) {
+		if e := float64(t.peaks[k]) - x; e < d {
+			return t.peaks[k], e
+		}
+	}
+	return p, d
 }
 
 func extendToBorders(inner []int, minBound, maxBound int, proj []int) []int {

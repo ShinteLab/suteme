@@ -24,9 +24,9 @@ func TestOverturnEmpty(t *testing.T) {
 
 	// 学習データは後手の駒を 180 度回して先手向きに揃えてある
 	match := NewKNN([]TrainingSample{{Input: CellToInput(imaging.Rotate180(cell)), Label: LabelToClass("P")}})
-	far := make([]float64, inputSize)
+	far := make([]uint8, inputSize)
 	for i := range far {
-		far[i] = float64(i%7) - 3
+		far[i] = uint8(i%7) * 40
 	}
 	farKNN := NewKNN([]TrainingSample{{Input: far, Label: LabelToClass("P")}})
 

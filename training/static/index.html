@@ -239,7 +239,7 @@ body.remote .admin-only { display: none !important; }
 <div id="tab-eval" style="display:none;max-width:var(--page-width);margin:0 auto 20px">
   <div style="font-size:12px;color:#888;line-height:1.8;margin-bottom:12px">
     保存済み局面の正解 SFEN と突き合わせて認識率を測り、実行ごとに記録します。
-    モデルや認識ロジックを変えたあとに実行すると、前回との差が下の表に並びます。
+    学習データや認識ロジックを変えたあとに実行すると、前回との差が下の表に並びます。
   </div>
 
   <div style="background:#16213e;border:1px solid #2a3a5e;border-radius:4px;padding:12px;margin-bottom:12px">
@@ -359,6 +359,8 @@ Authorization: Bearer &lt;token&gt;   ※トークンを要求する設定のと
 503  API 登録が無効
 507  履歴が上限（古い局面は消しません）</pre>
   </details>
+
+  <div id="api-log" style="font-size:12px;color:#888;line-height:1.8;margin-top:12px"></div>
 </div>
 
 <div id="tab-history" style="display:none;max-width:var(--page-width);margin:0 auto 20px">
@@ -377,14 +379,10 @@ Authorization: Bearer &lt;token&gt;   ※トークンを要求する設定のと
     行をクリックすると学習に使う局面として選べます（「選択した局面で学習」）。
     ラベルを直すときは行末の「再入力」から解析タブへ。
   </div>
-  <label style="font-size:12px;color:#888;display:flex;align-items:center;gap:5px;cursor:pointer;margin-bottom:6px"
-    title="認識に使うのは k-NN で、これは学習データを保存した時点で更新されます。NN は /api/recognize の比較用 SFEN にしか使いません。学習には累積サンプル数に比例した時間（現状で 10 分以上）がかかります">
-    <input type="checkbox" id="hist-train-nn"> NN（比較用）も学習し直す — 数十分かかります
-  </label>
   <div id="history-list" style="max-height:480px;overflow-y:auto;border:1px solid #2a3a5e;border-radius:4px"></div>
   <div id="hist-train-result" style="display:none;margin-top:8px;padding:8px 12px;background:#0f3460;border-radius:4px;font-size:12px;line-height:1.7"></div>
 
-  <!-- 配布用の書き出し。**学習データ全件は配れない**（114MB・1局面 1.2秒・
+  <!-- 配布用の書き出し。**学習データ全件は配れない**（52MB・件数に比例して認識も遅くなる・
        並べ直せば盤の絵になる）ので、クラスごとに間引いたものを dist/ に出す。
        手元の全件を上書きしないよう、名前は正式名のままディレクトリで分ける -->
   <div class="admin-only" style="margin-top:14px;padding-top:12px;border-top:1px solid #2a3a5e">
@@ -396,12 +394,12 @@ Authorization: Bearer &lt;token&gt;   ※トークンを要求する設定のと
     </div>
     <label style="font-size:12px;color:#888;display:inline-flex;align-items:center;gap:6px">
       1クラスあたり
-      <input type="number" id="export-per-class" value="1000" min="1" step="50"
+      <input type="number" id="export-per-class" value="4000" min="1" step="50"
         style="width:80px;padding:4px;background:#16213e;border:1px solid #2a3a5e;border-radius:3px;color:#eee">
       件
     </label>
     <button id="export-btn" onclick="exportCompact()" style="margin-left:8px">書き出す</button>
-    <span style="font-size:12px;color:#888;margin-left:8px">目安: 250件で約6MB・1000件で約19MB</span>
+    <span style="font-size:12px;color:#888;margin-left:8px">目安: 250件で約7MB・1000件で約11MB・4000件で約26MB</span>
     <div id="export-result" style="display:none;margin-top:8px;padding:8px 12px;background:#0f3460;border-radius:4px;font-size:12px;line-height:1.7"></div>
   </div>
 </div>
@@ -639,7 +637,7 @@ let currentHistoryId = null;
 let currentCell = null;
 let cellCategories = null;
 let boardLabels = null; // 9x9 のラベル状態（SFEN生成用）。null=未入力, 'none'=空, それ以外=SFEN駒文字
-let cellSuggestions = null; // 9x9 のモデル推論候補 {label, confidence}。モデル未学習時は null
+let cellSuggestions = null; // 9x9 の推論候補 {label, confidence}。学習データが無ければ null
 // **いまのラベルが「入力されたもの」か「認識器の表示」かを覚える。**
 // boardLabels の null は「人が見て直さなかった」と「そもそも展開していない」の
 // 2 つを意味してしまうので、埋めてよいのは後者が起こり得ない場合だけ。
@@ -1085,7 +1083,7 @@ function renderCells(id, categories) {
       const catColors = ['#0f3460', '#2d6a4f', '#9d0208'];
       const labelBg = cat >= 0 ? catColors[cat] : '#0f3460';
 
-      // モデルの推論候補があれば「歩?」のように薄く表示（未確定）
+      // 推論候補があれば「歩?」のように薄く表示（未確定）
       let hint = '';
       const sug = cellSuggestions && cellSuggestions[r] && cellSuggestions[r][c];
       if (cat > 0 && sug && sug.label && sug.label !== 'none') {
@@ -1142,7 +1140,7 @@ function openDialog(r, c) {
   updateCatButtons();
   clearPieceSelection();
 
-  // モデルの推論候補があれば駒種を事前選択（modified にはしない → 「○ 合ってる」で即確定できる）
+  // 推論候補があれば駒種を事前選択（modified にはしない → 「○ 合ってる」で即確定できる）
   const sug = cellSuggestions && cellSuggestions[r] && cellSuggestions[r][c];
   if (cat > 0 && sug && sug.label && sug.label !== 'none') {
     const isPromoted = sug.label[0] === '+';
@@ -1257,7 +1255,7 @@ function fillUnlabeledCells() {
       }
       const name = label ? pieceNameFromLabel(label) : null;
       if (!name) {
-        // 駒には見えるが駒種が決まらない（モデル未学習など）。
+        // 駒には見えるが駒種が決まらない（学習データが無いなど）。
         // ここで確定すると誤ったラベルになるので触らない
         unknown++;
         continue;
@@ -1659,6 +1657,18 @@ async function loadApiSettings() {
   document.getElementById('api-ui-external').checked = !!s.ui_external;
   showToken(s.token || '');
   refreshApiInfo();
+  refreshLogDir();
+}
+
+// ログファイルの置き場所（サーバのマシンのパス）
+async function refreshLogDir() {
+  const el = document.getElementById('api-log');
+  const res = await fetch('api/logdir');
+  if (!res.ok) { el.textContent = ''; return; }
+  const { dir } = await res.json();
+  el.innerHTML = dir
+    ? 'ログ: <code style="user-select:all">' + escapeHTML(dir) + '</code>'
+    : 'ログ: ファイルには書いていません（標準エラーだけ）';
 }
 
 function showToken(token) {
@@ -1828,7 +1838,6 @@ function toggleAllHistory(on) {
 async function trainFromHistory() {
   const ids = historySelection();
   if (ids.length === 0) return;
-  const nn = document.getElementById('hist-train-nn').checked;
   const btn = document.getElementById('btn-train-history');
   const box = document.getElementById('hist-train-result');
   btn.disabled = true;
@@ -1838,14 +1847,19 @@ async function trainFromHistory() {
 
   // 進み具合は印（job）で読みに行く。学習は返事が来るまで何も返さないので、
   // 何件終わったか・あと何秒かを別の口から 1 秒ごとに取る
-  const job = Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
-  const stopProgress = watchTrainProgress(job, ids.length, btn, box);
+  const job = newJobID();
+  const stopProgress = watchProgress(job, p => {
+    box.innerHTML = progressHTML(p, trainPhases);
+    btn.textContent = p.phase === 'extract'
+      ? ids.length + ' 件を学習中 ' + p.done + '/' + p.total
+      : ids.length + ' 件を学習中...';
+  });
 
   try {
     const res = await fetch('api/trainhistory', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids, nn, job }),
+      body: JSON.stringify({ ids, job }),
     });
     stopProgress();
     if (!res.ok) {
@@ -1862,21 +1876,11 @@ async function trainFromHistory() {
     let html = '<b style="color:#74c69d">学習完了</b> — ' +
       okList.length + ' 局面 / 駒 ' + pieces + '枚 → ' +
       '学習データ ' + data.samples + '件（' +
-      (data.balanced ? 'バランス後 ' + data.balanced + '件' : 'k-NN 再構築済み') +
+      'k-NN 再構築済み' +
+      (data.starter ? ' / 入門用モデル ' + data.starter + '件を含む' : '') +
       (data.duplicates ? ' / 重複除去 ' + data.duplicates + '件' : '') + '）' +
       (data.strips ? ' ＋ 盤の縁 ' + data.strips + '本（1マスずれの判定用）' : '') +
       (data.orient ? ' ＋ 向き照合 ' + data.orient + '件（配布用）' : '');
-    // NN を回していない場合、比較用 SFEN は古いモデルの出力になる
-    const modelName = data.model_file || 'NN モデル';
-    if (data.nn_busy) {
-      html += '<br><span style="color:#888">NN（比較用）は別の学習が回している最中なので、今回は学習していません（' +
-        modelName + ' は古いままです）。</span>';
-    } else if (data.nn_stale && data.nn) {
-      html += '<br><span style="color:#888">NN（比較用）の学習中に学習データが更新されたので、' +
-        modelName + ' は学習データより少し古くなっています。</span>';
-    } else if (data.nn_stale) {
-      html += '<br><span style="color:#888">NN（比較用）は学習していないので ' + modelName + ' は古いままです。</span>';
-    }
     if (ngList.length > 0) {
       html += '<br><span style="color:#ff8080">失敗 ' + ngList.length + '件: ' +
         ngList.map(e => e.id.slice(0, 8) + ' — ' + e.error).join(' / ') + '</span>';
@@ -1891,46 +1895,60 @@ async function trainFromHistory() {
   }
 }
 
-// 学習の進み具合を 1 秒ごとに読んで出す。止める関数を返す。
+// 進み具合を追うための印。サーバの処理は返事が来るまで何も返さないので、この印で別の口から読む
+function newJobID() {
+  return Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+}
+
+// 処理の進み具合を 1 秒ごとに読んで show に渡す。止める関数を返す。
 // 404 は「まだ始まっていない／もう終わった」なので何もしない
-function watchTrainProgress(job, count, btn, box) {
+function watchProgress(job, show) {
   let stopped = false, inFlight = false;
   const timer = setInterval(async () => {
     if (stopped || inFlight) return;
     inFlight = true;
     try {
-      const res = await fetch('api/trainprogress?job=' + job, { cache: 'no-store' });
-      if (!res.ok || stopped) return;
+      const res = await fetch('api/progress?job=' + job, { cache: 'no-store' });
+      if (!res.ok) return;
       const p = await res.json();
-      const text = trainProgressText(p);
-      box.innerHTML = '<span style="color:#888">' + escapeHTML(text) +
-        '（経過 ' + formatSeconds(p.elapsed) + '）</span>';
-      btn.textContent = p.phase === 'extract'
-        ? count + ' 件を学習中 ' + p.done + '/' + p.total
-        : count + ' 件を学習中...';
+      if (!stopped) show(p);
     } catch (_) {
-      // 読めなかった回は飛ばす（学習そのものの成否は本体のリクエストで分かる）
+      // 読めなかった回は飛ばす（処理そのものの成否は本体のリクエストで分かる）
     } finally { inFlight = false; }
   }, 1000);
   return () => { stopped = true; clearInterval(timer); };
 }
 
-function trainProgressText(p) {
-  // 件数が数えられる工程は、ここまでの速さから残りを見積もる
-  const remain = () => {
-    if (!p.total || !p.done || p.done >= p.total) return '';
-    const sec = p.phase_elapsed / p.done * (p.total - p.done);
-    return '・残り約 ' + formatSeconds(sec);
-  };
-  switch (p.phase) {
-    case 'extract': return '局面を切り出しています ' + p.done + '/' + p.total + remain();
-    case 'wait': return '別の学習が終わるのを待っています';
-    case 'merge': return '学習データを保存して k-NN を組み直しています';
-    case 'strip': return '盤の縁の帯（1マスずれの判定用）を作り直しています';
-    case 'orient': return '向き照合データ（配布用）を作り直しています';
-    case 'nn': return 'NN（比較用）を学習しています ' + p.done + '/' + p.total + ' エポック' + remain();
-    default: return '学習中です';
+// 工程（サーバの progress.go）の名前。並びは進む順
+const trainPhases = [
+  ['extract', '局面を切り出しています'],
+  ['wait', '別の学習が終わるのを待っています'],
+  ['merge', '学習データを保存して k-NN を組み直しています'],
+  ['strip', '盤の縁の帯（1マスずれの判定用）を作り直しています'],
+  ['orient', '向き照合データ（配布用）を作り直しています'],
+];
+const evalPhases = [
+  ['eval-load', '画像を読んでいます'],
+  ['eval-samples', '学習サンプルを切り出しています'],
+  ['eval-holdout', '1 局面ずつ外した k-NN を作っています'],
+  ['eval-look', '似た盤を束ねています'],
+  ['eval-unseen', '1 束ずつ外した k-NN を作っています'],
+  ['eval-boards', '局面を測っています'],
+  ['eval-negative', '盤面の無い画像を測っています'],
+];
+
+// 「(4/7) 似た盤を束ねています 120/254・残り約 40秒（経過 2分10秒）」の形。
+// **残りはいまの工程のぶんだけ**（工程ごとに 1 件の重さが違うので、全体の残りは出さない）
+function progressHTML(p, phases) {
+  const i = phases.findIndex(x => x[0] === p.phase);
+  let text = i < 0 ? '処理中です' : '(' + (i + 1) + '/' + phases.length + ') ' + phases[i][1];
+  if (p.total) {
+    text += ' ' + p.done + '/' + p.total;
+    if (p.done && p.done < p.total) {
+      text += '・この工程の残り約 ' + formatSeconds(p.phase_elapsed / p.done * (p.total - p.done));
+    }
   }
+  return '<span style="color:#888">' + escapeHTML(text) + '（経過 ' + formatSeconds(p.elapsed) + '）</span>';
 }
 
 function formatSeconds(sec) {
@@ -1942,7 +1960,7 @@ function formatSeconds(sec) {
 }
 
 // 配布用に学習データを間引いて dist/ に書き出す。
-// **学習データ全件は配れない**（114MB / 1局面 1.2秒 / 並べ直せば盤の絵になる）。
+// **学習データ全件は配れない**（52MB / 件数に比例して認識も遅くなる / 並べ直せば盤の絵になる）。
 // 数字は「1クラスあたり何件残すか」で、クラスの偏りは直さない（上限だけ）
 async function exportCompact() {
   const per = parseInt(document.getElementById('export-per-class').value, 10);
@@ -2316,16 +2334,7 @@ async function runRecognition() {
     return;
   }
 
-  const engine = data.engine === 'knn' ? 'k-NN' : 'NN';
-  let html = 'SFEN (' + engine + '): ' + data.sfen;
-  // NN を学習し直していない間、比較用 SFEN は古いモデルの出力なので断っておく
-  const nnLabel = data.nn_stale ? 'NN（学習データより古い）' : 'NN';
-  if (data.sfen_nn && data.sfen_nn !== data.sfen) {
-    html += '<br><span style="color:#888;font-size:12px">' + nnLabel + '比較: ' + data.sfen_nn + '</span>';
-  } else if (data.sfen_nn) {
-    html += '<br><span style="color:#74c69d;font-size:12px">' + nnLabel + ' も同一結果</span>';
-  }
-  out.innerHTML = html;
+  out.textContent = 'SFEN: ' + data.sfen;
 
   document.getElementById('recog-board').setAttribute('sfen', String(data.sfen).trim().split(' ')[0]);
   document.getElementById('recog-board-wrap').style.display = ''; // CSS の flex に戻す
@@ -2372,7 +2381,7 @@ function renderPieceCounts(v) {
 }
 
 // ---- 評価タブ ----
-// 実行ごとの認識率を並べて、モデルを更新したときの新旧を比べる。
+// 実行ごとの認識率を並べて、学習データや認識ロジックを変えたときの新旧を比べる。
 // 数字は 3 系統: 盤面検出 / 手動座標での認識 / 自動座標での認識（端から端まで）。
 
 let evalRuns = [];
@@ -2680,15 +2689,18 @@ async function runEvaluation() {
   const holdout = document.getElementById('eval-holdout').checked;
   btn.disabled = true;
   btn.style.opacity = '0.4';
-  status.innerHTML = holdout
-    ? '評価中です。局面ごとに k-NN を組み直すので数分かかります（進行状況はサーバのログに出ます）…'
-    : '評価中です…';
+  status.innerHTML = '<span style="color:#888">評価を始めています…</span>';
+  const job = newJobID();
+  const phases = holdout ? evalPhases
+    : evalPhases.filter(x => ['eval-load', 'eval-boards', 'eval-negative'].includes(x[0]));
+  const stopProgress = watchProgress(job, p => { status.innerHTML = progressHTML(p, phases); });
   try {
     const res = await fetch('api/evaluate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ label: document.getElementById('eval-label').value, holdout }),
+      body: JSON.stringify({ label: document.getElementById('eval-label').value, holdout, job }),
     });
+    stopProgress();
     if (!res.ok) {
       let msg = await res.text();
       try { msg = JSON.parse(msg).error; } catch (_) {}
@@ -2712,6 +2724,7 @@ async function runEvaluation() {
   } catch (err) {
     status.innerHTML = '<span style="color:#ff8080">エラー: ' + escapeHTML(err.message) + '</span>';
   } finally {
+    stopProgress();
     btn.disabled = false;
     btn.style.opacity = '1';
   }

@@ -1,6 +1,7 @@
 package recognize
 
 import (
+	"bytes"
 	"image"
 	"math"
 	"math/rand"
@@ -8,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/ShinteLab/suteme/internal/classify"
-	"github.com/ShinteLab/suteme/internal/fileio"
 	"github.com/ShinteLab/suteme/internal/imaging"
 	"github.com/ShinteLab/suteme/internal/region"
 	"github.com/ShinteLab/suteme/internal/testutil"
@@ -32,8 +32,8 @@ func classifyCellSeparate(cell image.Image, boardColor uint8, emptyMax float64, 
 		if cover != classify.CoverUnmeasured && cover < emptyMax*overturnCoverFrac {
 			return classify.CellEmpty, false, -1, 0
 		}
-		pd := math.Min(up, down)
-		if pd/EmptyDistNorm > overturnPieceMax {
+		pd := distLimit(math.Min(up, down))
+		if distFloat(pd)/EmptyDistNorm > overturnPieceMax {
 			return classify.CellEmpty, false, -1, 0
 		}
 		if _, empty := kn.matchesEmpty(cell, rot, pd); empty {
@@ -56,11 +56,11 @@ func randomKNN(t *testing.T, img image.Image, br *region.BoardRegion, rng *rand.
 	for r := 0; r < 9; r++ {
 		for c := 0; c < 9; c++ {
 			cell := br.ExtractCell(img, r, c)
-			for _, in := range [][]float64{CellToInput(cell), CellToInput(imaging.Rotate180(cell)), CellToInputFull(cell)} {
+			for _, in := range [][]uint8{CellToInput(cell), CellToInput(imaging.Rotate180(cell)), CellToInputFull(cell)} {
 				for k := 0; k < 3; k++ {
-					v := make([]float64, len(in))
+					v := make([]uint8, len(in))
 					for i := range v {
-						v[i] = fileio.Quantize(in[i] + rng.NormFloat64()*0.3*float64(k))
+						v[i] = uint8(max(0, min(255, int(in[i])+int(rng.NormFloat64()*0.3*inputScale*float64(k)))))
 					}
 					samples = append(samples, TrainingSample{Input: v, Label: rng.Intn(numClasses)})
 				}
@@ -139,9 +139,12 @@ func TestExtractCellGrayPlaneMatchesCopy(t *testing.T) {
 			for c := 0; c < 9; c++ {
 				want := br.ExtractCell(img, r, c)
 				got := br.ExtractCell(planed, r, c)
-				g, ok := got.(*image.Gray)
+				g, ok := got.(*imaging.Cell).Image.(*image.Gray)
 				if !ok {
-					t.Fatalf("%s: 輝度を先に作った画像からの切り出しが %T", name, got)
+					t.Fatalf("%s: 輝度を先に作った画像からの切り出しが輝度になっていない", name)
+				}
+				if a, b := got.(*imaging.Cell).Inner, want.(*imaging.Cell).Inner; a != b {
+					t.Fatalf("%s (%d,%d): マスの範囲 %v（%v のはず）", name, r, c, a, b)
 				}
 				if g.Bounds() != want.Bounds() {
 					t.Fatalf("%s (%d,%d): 範囲 %v（%v のはず）", name, r, c, g.Bounds(), want.Bounds())
@@ -155,13 +158,11 @@ func TestExtractCellGrayPlaneMatchesCopy(t *testing.T) {
 				if a, b := imaging.MedianBrightnessRect(want, want.Bounds()), imaging.MedianBrightnessRect(g, g.Bounds()); a != b {
 					t.Fatalf("%s (%d,%d): 中央値 %d 対 %d", name, r, c, a, b)
 				}
-				for _, pair := range [][2]image.Image{{want, g}, {imaging.Rotate180(want), imaging.Rotate180(g)}} {
-					for k, f := range []func(image.Image) []float64{CellToInput, CellToInputFull} {
+				for _, pair := range [][2]image.Image{{want, got}, {imaging.Rotate180(want), imaging.Rotate180(got)}} {
+					for k, f := range []func(image.Image) []uint8{CellToInput, CellToInputFull} {
 						x, y := f(pair[0]), f(pair[1])
-						for i := range x {
-							if math.Float64bits(x[i]) != math.Float64bits(y[i]) {
-								t.Fatalf("%s (%d,%d): 入力ベクトル %d の %d 番目が違う", name, r, c, k, i)
-							}
+						if !bytes.Equal(x, y) {
+							t.Fatalf("%s (%d,%d): 入力ベクトル %d が違う", name, r, c, k)
 						}
 					}
 				}
@@ -211,5 +212,31 @@ func TestRecognizeMatchesSeparate(t *testing.T) {
 	t.Logf("%d 局面 / %d マス: 分けた経路との食い違い %d", len(entries), cells, diff)
 	if diff > 0 {
 		t.Errorf("分けた経路と %d マス食い違う", diff)
+	}
+}
+
+// 打ち切りのある `dist2` が、最後まで足した 2 乗距離と同じ答えを返すこと。
+func TestDist2MatchesNaive(t *testing.T) {
+	rng := rand.New(rand.NewSource(5))
+	for trial := 0; trial < 300; trial++ {
+		a, b := make([]uint8, inputSize), make([]uint8, inputSize)
+		for i := range a {
+			a[i] = uint8(rng.Intn(256))
+			b[i] = uint8(max(0, min(255, int(a[i])+rng.Intn(1+trial)-trial/2)))
+			if trial == 0 { // 最も遠い組でも桁あふれしないこと
+				a[i], b[i] = 0, 255
+			}
+		}
+		want := int32(0)
+		for i := range a {
+			d := int32(a[i]) - int32(b[i])
+			want += d * d
+		}
+		for _, limit := range []int32{noDist, want + 1, want, want/2 + 1} {
+			got, ok := dist2(a, b, limit)
+			if ok != (want < limit) || (ok && got != want) {
+				t.Fatalf("%d 回目 上限 %d: %d/%v, want %d", trial, limit, got, ok, want)
+			}
+		}
 	}
 }

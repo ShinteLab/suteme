@@ -1,34 +1,32 @@
 package recognize
 
 import (
-	"encoding/json"
+	"bytes"
 	"image"
 	"image/color"
 	"math/rand"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/ShinteLab/suteme/internal/fileio"
 )
 
 func sampleData(n int) *TrainingData {
 	rng := rand.New(rand.NewSource(7))
 	d := &TrainingData{Samples: make([]TrainingSample, n)}
 	for i := range d.Samples {
-		in := make([]float64, InputSize)
+		in := make([]uint8, InputSize)
 		for j := range in {
-			in[j] = fileio.Quantize(rng.NormFloat64() * 3)
+			in[j] = uint8(rng.Intn(256))
 		}
 		d.Samples[i] = TrainingSample{Input: in, Label: i % NumClasses}
 	}
 	return d
 }
 
-// v4 のバイナリを書いて読み戻すと同じ内容になること
+// 書いて読み戻すと同じ内容になること
 func TestTrainingDataRoundTrip(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "training_data_v4.bin")
-	want := sampleData(5)
+	path := filepath.Join(t.TempDir(), "training_data.bin")
+	want := sampleData(trainingDataBlock + 5) // 塊をまたぐ件数
 	if err := SaveTrainingData(path, want); err != nil {
 		t.Fatal(err)
 	}
@@ -44,26 +42,23 @@ func TestTrainingDataRoundTrip(t *testing.T) {
 		if got.Samples[i].Label != want.Samples[i].Label {
 			t.Fatalf("[%d] label = %d, want %d", i, got.Samples[i].Label, want.Samples[i].Label)
 		}
-		if !equalFloats(got.Samples[i].Input, want.Samples[i].Input) {
+		if !bytes.Equal(got.Samples[i].Input, want.Samples[i].Input) {
 			t.Fatalf("[%d] input が一致しない", i)
 		}
 	}
 
-	// ヘッダ 16 バイト + (ラベル4 + 576*4) * 件数
+	// ヘッダ 16 バイト + (ラベル4 + 576) * 件数
 	fi, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wantSize := int64(16 + (4+InputSize*4)*5); fi.Size() != wantSize {
+	if wantSize := 16 + (4+InputSize)*int64(len(want.Samples)); fi.Size() != wantSize {
 		t.Errorf("size = %d, want %d", fi.Size(), wantSize)
 	}
 }
 
-// **これが本命の回帰テスト。**
-// 学習データは float32 で保存されるので、CellToInput が素の float64 を返すと
-// 「ファイルから読んだサンプル」と「同じマスから作り直したサンプル」が
-// 一致しなくなり、MergeSamples の重複除去が効かなくなる（＝学習を押すたびに
-// 同じサンプルが積み上がる）。CellToInput 側でも float32 に丸めて防ぐ。
+// 「ファイルから読んだサンプル」と「同じマスから作り直したサンプル」が一致すること。
+// 食い違うと MergeSamples の重複除去が効かなくなり、学習を押すたびに同じサンプルが積み上がる。
 func TestCellToInputSurvivesSaveLoad(t *testing.T) {
 	cell := image.NewRGBA(image.Rect(0, 0, 40, 44))
 	rng := rand.New(rand.NewSource(3))
@@ -75,7 +70,7 @@ func TestCellToInputSurvivesSaveLoad(t *testing.T) {
 	}
 	want := CellToInput(cell)
 
-	path := filepath.Join(t.TempDir(), "training_data_v4.bin")
+	path := filepath.Join(t.TempDir(), "training_data.bin")
 	if err := SaveTrainingData(path, &TrainingData{
 		Samples: []TrainingSample{{Input: want, Label: 3}},
 	}); err != nil {
@@ -85,41 +80,32 @@ func TestCellToInputSurvivesSaveLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !equalFloats(got.Samples[0].Input, want) {
+	if !bytes.Equal(got.Samples[0].Input, want) {
 		t.Error("保存して読み直した入力が CellToInput の出力と一致しない" +
 			"（MergeSamples の重複除去が効かなくなる）")
 	}
 }
 
-// v3 までの JSON も読めること（186MB の既存ファイルを捨てずに移行するため）。
-// 読んだ値は v4 と同じく float32 に丸まる
-func TestLoadTrainingDataAcceptsLegacyJSON(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "training_data_v3.json")
-	want := sampleData(3)
-	// v3 の書き出しと同じ形（生の JSON）
-	f, err := os.Create(path)
+// 途中で切れたファイル・版の違うファイル・昔の JSON は、読めたことにしないでエラーにすること。
+func TestLoadTrainingDataRejectsOthers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "training_data.bin")
+	if err := SaveTrainingData(path, sampleData(3)); err != nil {
+		t.Fatal(err)
+	}
+	ok, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// float32 では表せない値を入れて、丸めが効いていることも見る
-	want.Samples[0].Input[0] = 0.1234567890123456
-	if err := json.NewEncoder(f).Encode(want); err != nil {
-		t.Fatal(err)
-	}
-	f.Close()
-
-	got, err := LoadTrainingData(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got.Samples) != 3 {
-		t.Fatalf("samples = %d, want 3", len(got.Samples))
-	}
-	if got.Samples[0].Input[0] != fileio.Quantize(0.1234567890123456) {
-		t.Errorf("JSON から読んだ値が float32 に丸まっていない: %v", got.Samples[0].Input[0])
-	}
-	if got.Samples[2].Label != want.Samples[2].Label {
-		t.Errorf("label = %d, want %d", got.Samples[2].Label, want.Samples[2].Label)
+	old := append([]byte{}, ok...)
+	old[8]-- // 版
+	for name, b := range map[string][]byte{
+		"途中で切れている": ok[:len(ok)-10],
+		"版が違う":     old,
+		"JSON":     []byte(`{"samples":[]}`),
+	} {
+		if _, err := ReadTrainingData(bytes.NewReader(b)); err == nil {
+			t.Errorf("%s: エラーにならない", name)
+		}
 	}
 }
 
@@ -133,16 +119,4 @@ func TestLoadTrainingDataRejectsGarbage(t *testing.T) {
 	if _, err := LoadTrainingData(path); err == nil {
 		t.Error("壊れたファイルがエラーにならない")
 	}
-}
-
-func equalFloats(a, b []float64) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }

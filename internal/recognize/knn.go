@@ -74,13 +74,13 @@ func (kn *KNN) PieceDistance(cell image.Image) float64 {
 		return math.Inf(1)
 	}
 	input := CellToInput(cell)
-	best := math.Inf(1)
+	best := noDist
 	for _, s := range kn.pieces {
 		if d, ok := dist2(input, s.Input, best); ok {
 			best = d
 		}
 	}
-	return best
+	return distFloat(best)
 }
 
 // ConcurrentPredict は「複数のゴルーチンから同時に Predict を呼んでよい」の表明
@@ -103,43 +103,73 @@ func (kn *KNN) Debug() PredictorDebug {
 // 特徴がほぼ原点に写る（`gradientFloor`）。原点はどの駒ベクトルからもそこそこ近いので、
 // 初めて見る盤の駒（駒サンプルまで遠い）が空に飲まれる。
 //
-// 実測（被覆率が境目の 7 割以上のマスの最近傍距離。見た目 LOO 83 局面）:
-// 空マス→空サンプルは中央値 0.037・95% が 0.056 以下、駒マス→空サンプルは最小 0.056・
-// 99% が 0.068 以上。上限ごとの成績は `overturnEmpty` の表（0.06 と 0.07 の間が崖）。
-const emptyMatchMax = 0.05
+// 実測（v11。見た目LOO 252 局面 / 24 束・手動座標。空→駒 / 駒→空 のマス数）:
+//
+//	上限                  0.05     0.055    0.06    0.065    0.07    0.08
+//	全件                 13 / 3    8 / 3      —     5 / 17     —       —
+//	配布用（4000/class） 19 / 3   10 / 3    9 / 5   8 / 14   6 / 47  6 / 220
+//
+// **0.06 を超えると駒が空に飲まれ始める**ので、駒→空が増えない範囲の 0.055 を採る
+// （v10 は 0.05。配布用に空サンプルを間引くと、届かない空マスが駒に化けるため上げた）。
+const emptyMatchMax = 0.055
 
-// EmptyDistNorm は距離の正規化係数（2 * 次元数）。入力ベクトルは 2 乗和が
-// 次元数になるよう揃えてあるので、これで割ると 0（一致）〜1（直交）の値になる
-const EmptyDistNorm = 2 * inputSize
+// EmptyDistNorm は距離の正規化係数（2 * 次元数 * 倍率の 2 乗）。入力ベクトルは 2 乗和が
+// 次元数 * 倍率の 2 乗になるよう揃えてあるので、これで割ると 0（一致）〜1（直交）の値になる
+const EmptyDistNorm = 2 * inputSize * inputScale * inputScale
 
 // emptyDistCap は空サンプルへの距離を測るときの打ち切り上限（2 乗距離）。
 // 要るのは「emptyMatchMax より近いか」だけなので、最初からこの値を上限にしてよい。
 const emptyDistCap = emptyMatchMax * EmptyDistNorm
 
+// noDist は「まだ相手がいない」距離（2 乗距離は最大でも 576 * 255^2 = 3745 万）。
+const noDist int32 = math.MaxInt32
+
+// distFloat は 2 乗距離を実数にする（相手がいなければ +Inf）。
+func distFloat(d int32) float64 {
+	if d == noDist {
+		return math.Inf(1)
+	}
+	return float64(d)
+}
+
+// distLimit は実数の上限を整数の上限にする（整数の距離 d について d < limit と同じ意味になる）。
+func distLimit(limit float64) int32 {
+	if limit >= float64(noDist) {
+		return noDist
+	}
+	return int32(math.Ceil(limit))
+}
+
 // dist2 は 2乗距離を返す。limit 以上になった時点で打ち切り、false を返す。
 //
-// **足す順序は打ち切りの有無に依らない**（先頭から順に足す）ので、
-// true で返った距離は最後まで足した値とビット単位で一致する。
-// 打ち切りが変えるのは「捨てる相手にどれだけ時間をかけるか」だけで、
-// 残った相手の距離も順位も動かない。
+// **整数なので厳密**（足す順序にも打ち切りの有無にも依らない）。打ち切りが変えるのは
+// 「捨てる相手にどれだけ時間をかけるか」だけで、残った相手の距離も順位も動かない。
 //
-// 判定を 1 次元ごとに入れないのは、比較のほうが加算より高くつくため
-// （`knnDistCheck` 次元ごとに見る）。
-func dist2(a, b []float64, limit float64) (float64, bool) {
+// k-NN の時間はほぼ全部がここ。判定は `knnDistCheck` 次元ごと（1 次元ごとだと比較のほうが
+// 加算より高くつく）、和は 4 本に分ける（前の足し算の結果を待たずに済む）。
+func dist2(a, b []uint8, limit int32) (int32, bool) {
 	a, b = a[:inputSize], b[:inputSize]
-	d := 0.0
-	for j := 0; j < inputSize; j++ {
-		diff := a[j] - b[j]
-		d += diff * diff
-		if j&(knnDistCheck-1) == knnDistCheck-1 && d >= limit {
+	d := int32(0)
+	for j := 0; j < inputSize; j += knnDistCheck {
+		x, y := (*[knnDistCheck]uint8)(a[j:]), (*[knnDistCheck]uint8)(b[j:])
+		var s0, s1, s2, s3 int32
+		for i := 0; i+3 < knnDistCheck; i += 4 {
+			e0, e1 := int32(x[i])-int32(y[i]), int32(x[i+1])-int32(y[i+1])
+			e2, e3 := int32(x[i+2])-int32(y[i+2]), int32(x[i+3])-int32(y[i+3])
+			s0 += e0 * e0
+			s1 += e1 * e1
+			s2 += e2 * e2
+			s3 += e3 * e3
+		}
+		if d += s0 + s1 + s2 + s3; d >= limit {
 			return 0, false
 		}
 	}
-	return d, d < limit
+	return d, true
 }
 
-// knnDistCheck は打ち切りを確かめる間隔（次元数）。2 の冪にすること
-const knnDistCheck = 32
+// knnDistCheck は打ち切りを確かめる間隔（次元数）。inputSize を割り切る 4 の倍数にすること
+const knnDistCheck = 64
 
 // nearestTwo は「最も近い駒種」と「それ以外で最も近い駒種」を保つ。
 //
@@ -147,15 +177,15 @@ const knnDistCheck = 32
 // ので、全件を最後まで足す必要は無い（1 位も 2 位も動かせない相手は、
 // 2 位の距離を超えた時点で捨ててよい）。
 type nearestTwo struct {
-	d1, d2 float64 // 1 位の距離・1 位と違う駒種で最も近い距離
+	d1, d2 int32 // 1 位の距離・1 位と違う駒種で最も近い距離（いなければ noDist）
 	l1     int
 }
 
 func newNearestTwo() nearestTwo {
-	return nearestTwo{d1: math.Inf(1), d2: math.Inf(1), l1: -1}
+	return nearestTwo{d1: noDist, d2: noDist, l1: -1}
 }
 
-func (t *nearestTwo) push(d float64, label int) {
+func (t *nearestTwo) push(d int32, label int) {
 	switch {
 	case d < t.d1:
 		if label != t.l1 {
@@ -181,7 +211,7 @@ const pieceConfSpread = 0.12
 // 0.6 未満 10.8%（多数決の頃は 0.93・0.68・11.7%）。
 // **誤りの見分けは多数決の頃より良い**（AUC 0.834 → 0.886。局面 LOO では 0.887 → 0.911）。
 func pieceConf(t nearestTwo) float64 {
-	c := 0.5 + (confFromDist(t.d2, t.d1)-0.5)/pieceConfSpread
+	c := 0.5 + (confFromDist(distFloat(t.d2), distFloat(t.d1))-0.5)/pieceConfSpread
 	if c > 1 {
 		return 1
 	}
@@ -193,7 +223,7 @@ func pieceConf(t nearestTwo) float64 {
 //
 // 空には向きが無いので、そのままと 180 度回した版の近いほうで測る
 // （空サンプルは回転させずに 1 通りしか持っていない）。
-func (kn *KNN) nearestEmpty(full [2][]float64, limit float64) float64 {
+func (kn *KNN) nearestEmpty(full [2][]uint8, limit int32) int32 {
 	best := limit
 	for _, s := range kn.empties {
 		for _, in := range full {
@@ -207,8 +237,8 @@ func (kn *KNN) nearestEmpty(full [2][]float64, limit float64) float64 {
 
 // NearestEmpty は空サンプルへの最近傍の 2 乗距離を上限なしで返す（`nearestEmpty`）。
 // 調べ物（`TestEmptiedPiecesRead` の距離の表示）のための口で、認識には使わない。
-func NearestEmpty(kn *KNN, full [2][]float64) float64 {
-	return kn.nearestEmpty(full, math.Inf(1))
+func NearestEmpty(kn *KNN, full [2][]uint8) float64 {
+	return distFloat(kn.nearestEmpty(full, noDist))
 }
 
 // emptyVsPiece は「空サンプルのほうが近い」とみなす倍率。空サンプルへの最近傍が、
@@ -225,9 +255,9 @@ const emptyVsPiece = 1.5
 // 一致＝空サンプルへの最近傍が `emptyMatchMax` 未満で、かつ駒サンプルへの最近傍の
 // `emptyVsPiece` 倍より近い。空サンプルはマス全体で作ってあるので、こちらもマス全体で測る
 // （`CellToInputFull`）。空には向きが無いので、そのままと 180 度回した版の近いほうで測る。
-func (kn *KNN) matchesEmpty(cell, rotated image.Image, pieceDist float64) (float64, bool) {
-	limit := math.Min(emptyDistCap, pieceDist*emptyVsPiece)
-	full := [2][]float64{CellToInputFull(cell), CellToInputFull(rotated)}
+func (kn *KNN) matchesEmpty(cell, rotated image.Image, pieceDist int32) (int32, bool) {
+	limit := distLimit(math.Min(emptyDistCap, distFloat(pieceDist)*emptyVsPiece))
+	full := [2][]uint8{CellToInputFull(cell), CellToInputFull(rotated)}
 	e := kn.nearestEmpty(full, limit)
 	return e, e < limit
 }
@@ -238,16 +268,9 @@ func (kn *KNN) matchesEmpty(cell, rotated image.Image, pieceDist float64) (float
 // 駒種は空を除いたサンプルの最近傍 1 件で決める（`KNN` のコメント）。
 // 信頼度は 1 位と 2 位の駒種の距離の差（`pieceConf`）。
 func (kn *KNN) Predict(cell image.Image) (int, float64) {
-	input := CellToInput(cell)
-	top := newNearestTwo()
-	for _, s := range kn.pieces {
-		if d, ok := dist2(input, s.Input, top.d2); ok {
-			top.push(d, s.Label)
-		}
-	}
-
+	top := kn.scanTwo(CellToInput(cell))
 	if e, ok := kn.matchesEmpty(cell, imaging.Rotate180(cell), top.d1); ok {
-		return ClassEmpty, confFromDist(top.d1, e)
+		return ClassEmpty, confFromDist(distFloat(top.d1), distFloat(e))
 	}
 	if top.l1 < 0 {
 		return 0, 0
@@ -268,7 +291,7 @@ func confFromDist(loser, winner float64) float64 {
 }
 
 // scanTwo は駒サンプルを 1 回走査して、1 位と 2 位の駒種を返す。
-func (kn *KNN) scanTwo(input []float64) nearestTwo {
+func (kn *KNN) scanTwo(input []uint8) nearestTwo {
 	top := newNearestTwo()
 	for _, s := range kn.pieces {
 		if d, ok := dist2(input, s.Input, top.d2); ok {
@@ -279,7 +302,7 @@ func (kn *KNN) scanTwo(input []float64) nearestTwo {
 }
 
 // nearerThan は limit より近い駒サンプルがあるかを返す。
-func (kn *KNN) nearerThan(input []float64, limit float64) bool {
+func (kn *KNN) nearerThan(input []uint8, limit int32) bool {
 	for _, s := range kn.pieces {
 		if _, ok := dist2(input, s.Input, limit); ok {
 			return true
@@ -307,7 +330,7 @@ func (kn *KNN) matchPiece(cell, rot image.Image, guessDown bool) (down bool, top
 	}
 	tD := kn.scanTwo(inDown)
 	// 「近いか同じ」を dist2 の「limit 未満」で見るために、limit を 1 つ上の値にする
-	if kn.nearerThan(inUp, math.Nextafter(tD.d1, math.Inf(1))) {
+	if kn.nearerThan(inUp, min(tD.d1, noDist-1)+1) {
 		return false, kn.scanTwo(inUp)
 	}
 	return true, tD
@@ -317,7 +340,7 @@ func (kn *KNN) matchPiece(cell, rot image.Image, guessDown bool) (down bool, top
 // ncell は向きを正規化したマス、other はその 180 度。
 func (kn *KNN) predictMatched(ncell, other image.Image, top nearestTwo) (int, float64) {
 	if e, ok := kn.matchesEmpty(ncell, other, top.d1); ok {
-		return ClassEmpty, confFromDist(top.d1, e)
+		return ClassEmpty, confFromDist(distFloat(top.d1), distFloat(e))
 	}
 	return top.l1, pieceConf(top)
 }

@@ -23,7 +23,7 @@ func TestLookHoldout(t *testing.T) {
 	}
 	h := loadHistory()
 	lookOf := func(e HistoryEntry) string { return strings.TrimSpace(e.Look) }
-	kns := holdoutPredictors(h.Entries, lookOf)
+	kns := holdoutPredictors(h.Entries, holdoutSamples(h.Entries, nil), lookOf, nil, "")
 	if len(kns) == 0 {
 		t.Skip("見た目の判定済みの局面が無いのでスキップ")
 	}
