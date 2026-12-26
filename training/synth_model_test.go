@@ -17,10 +17,8 @@ package training
 //	go test -run '^TestSynthModel$' -count=1 -timeout 20m -v ./training
 
 import (
-	"compress/gzip"
 	"encoding/csv"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -196,7 +194,7 @@ func TestSynthModel(t *testing.T) {
 
 	if os.Getenv("SUTEME_SYNTH_TEACH") == "1" {
 		step = time.Now()
-		teachSynth(t, synth, boards)
+		teachSynth(t, synth, strips, boards)
 		t.Logf("教える計測 %s / 全体 %s", time.Since(step).Round(time.Millisecond), time.Since(start).Round(time.Millisecond))
 	}
 }
@@ -204,33 +202,11 @@ func TestSynthModel(t *testing.T) {
 // loadPack は書き出した入門用モデルを読む（.gz でも、そのままでも）。
 func loadPack(t *testing.T, dir string) ([]recognize.TrainingSample, []detect.StripSample) {
 	t.Helper()
-	open := func(name string) io.ReadCloser {
-		if f, err := os.Open(filepath.Join(dir, name)); err == nil {
-			return f
-		}
-		f, err := os.Open(filepath.Join(dir, name+".gz"))
-		if err != nil {
-			t.Fatalf("SUTEME_SYNTH_PACK: %v", err)
-		}
-		zr, err := gzip.NewReader(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return zr
-	}
-	f := open(recognize.DefaultDataFile)
-	defer f.Close()
-	data, err := recognize.ReadTrainingData(f)
+	b, err := readPack(dir)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("SUTEME_SYNTH_PACK: %v", err)
 	}
-	s := open(stripFile)
-	defer s.Close()
-	strips, err := detect.ReadStripData(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return data.Samples, strips
+	return b.samples, b.strips
 }
 
 // logReadTime は 1 枚を読む時間（中央値）を出す。40 局面を 1 枚ずつ読む。
@@ -564,7 +540,8 @@ func spread(n, k int) []int {
 	return out
 }
 
-// teachSynth は「見ている盤を数局面教える」と成績がどう伸びるかを測る（手動座標）。
+// teachSynth は「見ている盤を数局面教える」と成績がどう伸びるかを測る（手動座標と自動検出）。
+// 帯の判定器も同じ盤から作る（学習サーバが書くものと同じ組み合わせ）。
 //
 // 6 局面以上ある見た目ごとに、ID 順で均等に 5 局面を教える候補にし、**残りを k に依らず同じ評価対象**にする。
 // k 局面はその 5 局面の中からさらに均等に選ぶ。
@@ -572,12 +549,14 @@ func spread(n, k int) []int {
 //	A … 合成 + 教えた k 局面
 //	B … 教えた k 局面だけ（k>=1）
 //	C … 参考。ほかの見た目の実局面すべて（見た目ホールドアウト。合成は混ぜない）
-func teachSynth(t *testing.T, synth []recognize.TrainingSample, boards []*synthBoard) {
+//	D … 合成 + ほかの見た目の実局面すべて（もう大量に教えてあるところへ土台を敷いたとき）
+func teachSynth(t *testing.T, synth []recognize.TrainingSample, synthStrips []detect.StripSample, boards []*synthBoard) {
 	t.Helper()
 	const maxTeach = 5
 	ks := []int{0, 1, 2, 3, maxTeach}
 
 	samples := make([][]recognize.TrainingSample, len(boards))
+	strips := make([][]detect.StripSample, len(boards))
 	parallelIndex(len(boards), runtime.GOMAXPROCS(0), func(i int) {
 		s, err := samplesFromHistory(boards[i].t.entry)
 		if err != nil {
@@ -585,6 +564,9 @@ func teachSynth(t *testing.T, synth []recognize.TrainingSample, boards []*synthB
 			return
 		}
 		samples[i] = s
+		if strips[i], err = stripSamplesFromHistory(boards[i].t.entry); err != nil {
+			t.Logf("%s: 帯が作れない: %v", boards[i].t.entry.ID, err)
+		}
 	})
 
 	members := map[int][]int{}
@@ -596,29 +578,50 @@ func teachSynth(t *testing.T, synth []recognize.TrainingSample, boards []*synthB
 		}
 	}
 
-	eval := func(idx []int, train ...[]recognize.TrainingSample) EvalMetrics {
-		kn := recognize.NewKNN(MergeSamples(train...))
+	// withSynth なら合成を土台に敷き、train の局面を足して idx の局面を読む
+	eval := func(idx []int, withSynth bool, train []int) (manual, auto EvalMetrics) {
+		var ss [][]recognize.TrainingSample
+		var st []detect.StripSample
+		if withSynth {
+			ss = append(ss, synth)
+		}
+		for _, i := range train {
+			ss, st = append(ss, samples[i]), append(st, strips[i]...)
+		}
+		if withSynth {
+			st = layStrips(synthStrips, st)
+		}
+		kn := recognize.NewKNN(MergeSamples(ss...))
 		if kn == nil {
 			t.Fatal("教える計測: k-NN を作れません")
 		}
-		res := make([]EvalMetrics, len(idx))
+		suteme.SetStripJudge(detect.NewStripJudge(st))
+		defer suteme.SetStripJudge(nil)
+		m, a := make([]EvalMetrics, len(idx)), make([]EvalMetrics, len(idx))
 		parallelIndex(len(idx), evalWorkers(), func(i int) {
-			res[i], _ = readManual(boards[idx[i]].t, kn)
+			tg := boards[idx[i]].t
+			m[i], _ = readManual(tg, kn)
+			if g, dbg, err := recognizeGrid(tg.img, kn); err == nil && dbg != nil {
+				a[i] = gradeBoard(tg.want, g)
+			} else {
+				a[i] = missedBoard(tg.want)
+			}
 		})
-		var m EvalMetrics
-		for _, v := range res {
-			m.add(v)
+		for i := range idx {
+			manual.add(m[i])
+			auto.add(a[i])
 		}
-		return m
+		return manual, auto
 	}
 
 	pooled := map[string]*EvalMetrics{}
-	record := func(line *strings.Builder, key string, m EvalMetrics) {
+	record := func(line *strings.Builder, key string, m, auto EvalMetrics) {
 		if pooled[key] == nil {
-			pooled[key] = &EvalMetrics{}
+			pooled[key], pooled[key+"自動"] = &EvalMetrics{}, &EvalMetrics{}
 		}
 		pooled[key].add(m)
-		fmt.Fprintf(line, "  %s %.1f", key, pct(m.PieceOK, m.PieceCells))
+		pooled[key+"自動"].add(auto)
+		fmt.Fprintf(line, "  %s %.1f/%.1f", key, pct(m.PieceOK, m.PieceCells), pct(auto.PieceOK, auto.PieceCells))
 	}
 	used := 0
 	for g := 1; g <= last; g++ {
@@ -639,25 +642,30 @@ func teachSynth(t *testing.T, synth []recognize.TrainingSample, boards []*synthB
 		}
 		line := &strings.Builder{}
 		for _, k := range ks {
-			var taught [][]recognize.TrainingSample
+			var taught []int
 			if k > 0 {
 				for _, p := range spread(maxTeach, k) {
-					taught = append(taught, samples[teach[p]])
+					taught = append(taught, teach[p])
 				}
 			}
-			record(line, fmt.Sprintf("A%d", k), eval(rest, append([][]recognize.TrainingSample{synth}, taught...)...))
+			m, a := eval(rest, true, taught)
+			record(line, fmt.Sprintf("A%d", k), m, a)
 			if k > 0 {
-				record(line, fmt.Sprintf("B%d", k), eval(rest, taught...))
+				m, a := eval(rest, false, taught)
+				record(line, fmt.Sprintf("B%d", k), m, a)
 			}
 		}
-		var others [][]recognize.TrainingSample
+		var others []int
 		for i, b := range boards {
 			if b.group != g {
-				others = append(others, samples[i])
+				others = append(others, i)
 			}
 		}
-		record(line, "C", eval(rest, others...))
-		t.Logf("  g%d（%d 局面、評価 %d）駒%%:%s", g, len(m), len(rest), line)
+		cm, ca := eval(rest, false, others)
+		record(line, "C", cm, ca)
+		dm, da := eval(rest, true, others)
+		record(line, "D", dm, da)
+		t.Logf("  g%d（%d 局面、評価 %d）駒%%（手動/自動）:%s", g, len(m), len(rest), line)
 	}
 	if used == 0 {
 		t.Logf("%d 局面以上の見た目が無いので、教える計測はできません", maxTeach+1)
@@ -667,9 +675,12 @@ func teachSynth(t *testing.T, synth []recognize.TrainingSample, boards []*synthB
 		if m := pooled[key]; m != nil {
 			t.Logf("  %s: 駒 %d/%d = %.2f%%  全マス %d/%d = %.2f%%  完全一致 %d/%d",
 				name, m.PieceOK, m.PieceCells, pct(m.PieceOK, m.PieceCells), m.OK, m.Cells, pct(m.OK, m.Cells), m.BoardsPerfect, m.Boards)
+			a := pooled[key+"自動"]
+			t.Logf("    自動検出: 駒 %.2f%%  全マス %.2f%%  完全一致 %d/%d",
+				pct(a.PieceOK, a.PieceCells), pct(a.OK, a.Cells), a.BoardsPerfect, a.Boards)
 		}
 	}
-	t.Logf("教える計測の合算（%d 見た目、評価 %d 局面。手動座標）", used, pooled["A0"].Boards)
+	t.Logf("教える計測の合算（%d 見た目、評価 %d 局面。上が手動座標）", used, pooled["A0"].Boards)
 	for _, k := range ks {
 		show(fmt.Sprintf("A%d", k), fmt.Sprintf("A 合成+%d局面", k))
 	}
@@ -677,4 +688,5 @@ func teachSynth(t *testing.T, synth []recognize.TrainingSample, boards []*synthB
 		show(fmt.Sprintf("B%d", k), fmt.Sprintf("B %d局面だけ", k))
 	}
 	show("C", "C ほかの見た目の実局面すべて")
+	show("D", "D 合成+ほかの見た目の実局面すべて")
 }

@@ -163,6 +163,10 @@ go install ./_cmd/suteme-training
 suteme-training -port 8888 D:/path/to/suteme-data
 ```
 
+ゼロからでなく**描いた盤だけの入門用モデルを土台に**始めるなら、書き出した一式（`-export-starter`）を
+データディレクトリの `starter/` に置く。最初の 1 枚から読め、教えた盤はその上に足されていく
+（[`_docs/starter-model.md`](_docs/starter-model.md)「土台にして育てる」）。
+
 リバースプロキシの裏に置くなら `-addr localhost:8888` でループバックだけで待ち受ける（ホストだけなら `-port` のポート）。
 サブパスに載せるなら `-base /st`（`http://localhost:8888/st/` で動く。プロキシは `/st` を付けたまま転送する）。
 プロキシ経由の相手は `X-Forwarded-For` / `Forwarded` / `X-Real-IP` が指す接続元で判定する。

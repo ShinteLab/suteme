@@ -188,15 +188,16 @@ func warmStripCache() {
 
 // rebuildStripData は確認済みの全局面から帯データを作り直して保存し、
 // 既定の判定器を差し替える。作れた帯の本数を返す。
-func rebuildStripData() (int, error) {
+// base は土台の入門用モデルの帯（無ければ nil）。履歴には無いので、作り直すたびに足す（`layStrips`）。
+func rebuildStripData(base []detect.StripSample) (int, error) {
 	historyMu.RLock()
 	h := loadHistory()
 	historyMu.RUnlock()
-	if h == nil {
-		return 0, nil
+	var taught []detect.StripSample
+	if h != nil {
+		taught = BuildStripData(h.Entries)
 	}
-
-	samples := BuildStripData(h.Entries)
+	samples := layStrips(base, taught)
 	if len(samples) == 0 {
 		return 0, nil
 	}

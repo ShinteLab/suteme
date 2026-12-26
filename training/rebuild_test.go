@@ -47,7 +47,11 @@ func TestRebuildTrainingData(t *testing.T) {
 		all = append(all, s...)
 		used++
 	}
-	all = MergeSamples(all)
+	base, err := loadStarterBase()
+	if err != nil {
+		t.Fatal(err)
+	}
+	all = MergeSamples(base.samples, all)
 	if len(all) == 0 {
 		t.Fatal("サンプルが作れませんでした")
 	}
@@ -76,7 +80,11 @@ func TestRebuildStripData(t *testing.T) {
 	if !chdirToData(t) {
 		t.Fatal("data/history.json が見つかりません")
 	}
-	n, err := rebuildStripData()
+	base, err := loadStarterBase()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := rebuildStripData(base.strips)
 	if err != nil {
 		t.Fatalf("帯データを作れませんでした: %v", err)
 	}

@@ -25,6 +25,9 @@ orient_data*.bin.tmp*
 # 保存済み局面データ
 data/
 
+# 学習サーバの土台に置く入門用モデル（training/starterbase.go）
+starter/
+
 # 配布用の書き出し（training/compact.go。学習データから作り直せる）
 dist/
 

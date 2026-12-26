@@ -239,21 +239,8 @@ func ServeWith(o ServeOptions) error {
 	v := currentVersion()
 	logger().Info("suteme", "version", v.Version, "commit", v.Commit, "modified", v.Modified)
 	loadSettings()
-	// 学習データがあれば k-NN を構築（学習処理は不要）
-	data, dataPath := loadExistingTrainingData()
-	if data != nil {
-		if kn := recognize.NewKNN(data.Samples); kn != nil {
-			knn = kn
-			logger().Info("Built k-NN", "samples", kn.Len(), "file", dataPath)
-		}
-	}
-	// 盤の縁の帯の判定器（1マス滑りの補正）。無ければ補正しないだけ
-	if ss, err := detect.LoadStripData(stripFile); err == nil {
-		if j := detect.NewStripJudge(ss); j != nil {
-			detect.SetStripJudge(j)
-			logger().Info("Loaded strip judge", "file", stripFile, "strips", j.Samples())
-		}
-	}
+	// 学習データがあれば k-NN と帯の判定器を用意する（学習処理は不要）
+	loadRecognizer()
 	// **帯を裏で温めておく。** 学習のたびに帯データを全局面から作り直すが、
 	// 局面ごとに覚えてある（`cachedStripSamples`）ので 2 回目からは速い。
 	// その「1 回目」を起動直後に済ませておけば、人が学習を押したときには
@@ -1343,6 +1330,7 @@ func samplesFromRegion(img image.Image, br *region.BoardRegion, board string, wi
 }
 
 // trainAndSave は既存の学習データに fresh をマージして学習データ・k-NN を更新する。
+// 入門用モデルが置いてあれば（`starter/`）、その下に敷く（starterbase.go）。
 // 戻り値はそのまま JSON で返せる形。
 //
 // **同時に呼ばれても学習データを失わない。** 学習データの読み込み → マージ → 保存と、
@@ -1354,6 +1342,12 @@ func trainAndSave(fresh []recognize.TrainingSample, job *progressJob) (map[strin
 	trainMu.Lock()
 	defer trainMu.Unlock()
 	job.setPhase(phaseMerge, 0)
+
+	// 土台の入門用モデル。**置いてあるのに読めなければ、何も書かずに止める**
+	base, err := loadStarterBase()
+	if err != nil {
+		return nil, err
+	}
 
 	// 既存の学習データを読み込む（v4 が無ければ旧版から引き継ぐ）
 	var existing []recognize.TrainingSample
@@ -1383,6 +1377,11 @@ func trainAndSave(fresh []recognize.TrainingSample, job *progressJob) (map[strin
 	if len(data.Samples) == 0 {
 		return nil, fmt.Errorf("学習データがありません")
 	}
+	// 土台は一番下に敷く（後勝ちなので、教えたほうが残る）。前に敷いたぶんは既存に入っているので、
+	// ここで畳んだ数は重複に数えない（毎回「重複除去 数万件」と出てしまう）
+	if len(base.samples) > 0 {
+		data.Samples = MergeSamples(base.samples, data.Samples)
+	}
 
 	// 学習データを保存（生データ全件）。**これに失敗したら先へ進まない。**
 	// ラベル付けした正解が消えたのに「学習完了」と出るのが一番まずい
@@ -1402,7 +1401,7 @@ func trainAndSave(fresh []recognize.TrainingSample, job *progressJob) (map[strin
 	// **選んだ局面ではなく確認済みの全局面から毎回ゼロで作る**
 	// （1 局面あたり 8 本しか無いので数秒。累積すると消した局面の帯が残る）。
 	job.setPhase(phaseStrip, 0)
-	stripCount, err := rebuildStripData()
+	stripCount, err := rebuildStripData(base.strips)
 	if err != nil {
 		// **ここで失敗しても学習は成功扱いにする。** 帯データは history から
 		// いつでも作り直せるうえ、無ければ滑りの補正をしないだけで検出は動く
@@ -1430,6 +1429,7 @@ func trainAndSave(fresh []recognize.TrainingSample, job *progressJob) (map[strin
 		"strips":       stripCount,
 		"orient":       orientCount,
 		"duplicates":   duplicates,
+		"starter":      len(base.samples),
 		"distribution": ClassDistribution(data.Samples),
 	}
 	return res, nil

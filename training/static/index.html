@@ -1877,6 +1877,7 @@ async function trainFromHistory() {
       okList.length + ' 局面 / 駒 ' + pieces + '枚 → ' +
       '学習データ ' + data.samples + '件（' +
       'k-NN 再構築済み' +
+      (data.starter ? ' / 入門用モデル ' + data.starter + '件を含む' : '') +
       (data.duplicates ? ' / 重複除去 ' + data.duplicates + '件' : '') + '）' +
       (data.strips ? ' ＋ 盤の縁 ' + data.strips + '本（1マスずれの判定用）' : '') +
       (data.orient ? ' ＋ 向き照合 ' + data.orient + '件（配布用）' : '');
