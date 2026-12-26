@@ -111,7 +111,7 @@ func TestExportStarter(t *testing.T) {
 	chdirTemp(t)
 	writeDrawnBoards(t, synthSource, 2)
 
-	files, err := ExportStarter(StarterOptions{Keep: 60})
+	files, err := ExportStarter(StarterOptions{Keep: 60, Version: 3})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,8 @@ func TestExportStarter(t *testing.T) {
 		t.Fatal(err)
 	}
 	// **受け取る側が「描いた盤だけ」と確かめられるのは source だけ**
-	if info.Source != synthSource || info.Keep != 60 || info.Samples != 60 || info.PerClass != 0 || info.Date.IsZero() {
+	if info.Source != synthSource || info.Keep != 60 || info.Samples != 60 || info.PerClass != 0 || info.Date.IsZero() ||
+		info.Version != 3 {
 		t.Errorf("記録 = %+v", info)
 	}
 	// データディレクトリに学習データを作らない

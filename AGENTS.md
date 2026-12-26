@@ -36,7 +36,7 @@
 | [`_docs/recognize.md`](_docs/recognize.md) | シフト不変性・NN・k-NN・空の判定・認識の流れ・向きの回転照合 | `internal/recognize/` `training/training.go` |
 | [`_docs/performance.md`](_docs/performance.md) | テストの時間・学習・認識・盤面検出の速さ | 速くする変更すべて |
 | [`_docs/distribution.md`](_docs/distribution.md) | 認識器を配る・書き出し・バイナリへの埋め込み・学習データのファイル形式 | `embed.go` `internal/recognize/predictor.go` `internal/recognize/orient.go` `internal/recognize/trainingdata.go` `internal/detect/unslip.go` `training/compact.go` `training/orient.go` |
-| [`_docs/starter-model.md`](_docs/starter-model.md) | 描いた盤だけの入門用モデル（公開用。試作）の精度と、描き方で効いたこと | `_cmd/suteme-synth/` `training/synth_model_test.go` |
+| [`_docs/starter-model.md`](_docs/starter-model.md) | 描いた盤だけの入門用モデル（公開用）の精度と、描き方で効いたこと | `_cmd/suteme-synth/` `training/synth_model_test.go` |
 | [`_docs/library-api.md`](_docs/library-api.md) | パッケージの分け方・先後の規約・公開 API・認識オプション・認識過程の観測 | `suteme.go` `option.go` `result.go` `debug.go` `komadai.go` `*_api.go` |
 | [`_docs/training-server.md`](_docs/training-server.md) | 学習用サーバの起動・API・画面・履歴・外部からの登録・評価・データの置き場所 | `training/` の残り・`training/static/index.html` |
 | [`_docs/data-collection.md`](_docs/data-collection.md) | 対応する画像の種類・学習データの集め方 | 何を集めるか・何で測るかを決めるとき |
@@ -61,7 +61,7 @@ import パスは `github.com/ShinteLab/suteme`, `github.com/ShinteLab/suteme/tra
 手元の `core` を直しても、タグを打って `go get github.com/ShinteLab/core@<タグ>` するまで suteme には入らない。
 プロジェクト横断の方針は親ディレクトリの `AGENTS.md` を参照。
 
-**版は `_cmd/version` が唯一の正。** 版上げもタグ打ちも手でやらない（`_docs/release.md`）。
+**版は `_cmd/version` が唯一の正**（入門用モデルだけは別の番号。`_cmd/starter-model/version`）。版上げもタグ打ちも手でやらない（`_docs/release.md`）。
 
 依存:
 
@@ -139,6 +139,7 @@ ikkyoku などの使う側は `suteme.X`（認識する側）と `training.X`（
 |---|---|
 | `_cmd/suteme-training/` | 学習用Webサーバの起動コマンド（`training.ServeWith` を呼ぶ）・**ログの出力先**（標準エラー + `<データディレクトリ>/logs/` の日ごとのファイル。`logfile.go`）|
 | `_cmd/build.go` / `_cmd/version` | **版上げ・リリース**: 版の更新・コミット・タグ打ち・配る zip（`go run ./_cmd/build.go`）/ 版そのもの |
+| `.github/workflows/` / `INSTALL.md` / `_cmd/starter-model/` | 公開用の zip を作る Actions（学習ツール・入門用モデル）/ 初回起動の案内 / **入門用モデルの版**とフォントの一覧（`_docs/release.md`） |
 | `_cmd/licenses.go` / `_cmd/licenses/` / `_cmd/release/` | 配る zip に入れるライセンス表記を作る / 文が付いてこないものの写し / zip の `README.txt` |
 
 ## 守る約束

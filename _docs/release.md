@@ -2,6 +2,35 @@
 
 `_cmd/build.go` の使い方と、版の持ち方。
 
+**版は 2 つある。** 片方を上げても、もう片方は変わらない。
+
+| | 版の置き場所 | タグ | 公開するもの |
+|---|---|---|---|
+| suteme（ライブラリと学習ツール） | `_cmd/version`（`X.Y.Z`） | `vX.Y.Z` | `suteme-training-<版>_windows_amd64.zip` |
+| 入門用モデル | `_cmd/starter-model/version`（1 からの通し番号） | `starter-v<番号>` | `suteme-starter-<番号>.zip` |
+
+## 公開する（GitHub Actions。2026-12-26）
+
+**学習ツール**（`.github/workflows/release.yml`。流れは prokishi と同じ）:
+
+1. 手元の `features` で `go run ./_cmd/build.go versionup`（版上げとコミットだけ）をして push する。
+   ⚠️ **`deploy` は使わない** —— 手元でタグを打って push すると、マージのときに「もうあるタグ」になり、リリースが作られない
+2. main 向けの PR に **`release` のラベル**を付けてマージする。Actions がマージのコミットにタグを打ち、zip を作り、リリースの下書きを作る
+3. 下書きを見て公開する
+
+- ラベルが無ければタグだけ打つ。版が上がっていなければ何もしない（docs だけの PR など）
+- 打ってあるタグをあとからリリースするときは、Actions の画面から `Release` をタグを指定して動かす
+  （⚠️ Actions を入れる前の v0.7.0 までのタグでは動かない）
+
+**入門用モデル**（`.github/workflows/starter.yml`。**手で動かすだけ**。マージでは動かない）:
+
+1. モデルを変えたら `_cmd/starter-model/version` を 1 上げて main に入れる（下の「入門用モデルの版」）
+2. Actions の画面から `Starter model` を main で動かす。盤を描くところから作り、リリースの下書きを作る
+3. 下書きを見て公開する（タグは公開したときに GitHub が打つ）。
+   ⚠️ **「Set as the latest release」のチェックを外すこと**（最新は学習ツールのほうにしておく）
+
+使う側（ikkyoku）は、どの番号のモデルを焼き込むかを自分で決める。**先にモデルを公開しないと、ikkyoku のリリースが作れない。**
+
 ## 版上げ・リリース（`_cmd/build.go`）
 
 **suteme の版は `_cmd/version` が唯一の正**（中身は `0.2.6` のような `X.Y.Z` だけ）。
@@ -10,9 +39,9 @@
 
 ```
 go run ./_cmd/build.go version -all    # 今の版・タグの有無・上がる先（引数なしは今の版だけ、-next は次の版だけ）
-go run ./_cmd/build.go deploy          # リリース: check → 版上げ → コミット → v+版のタグ
-go run ./_cmd/build.go deploy minor    # minor を上げてリリース（major・1.2.3 も）
-go run ./_cmd/build.go versionup       # 版上げとコミットだけ（タグは打たない。あとの deploy は同じ版で出す）
+go run ./_cmd/build.go deploy          # 手元だけで出すとき: check → 版上げ → コミット → v+版のタグ（zip を公開しないリリース）
+go run ./_cmd/build.go deploy minor    # minor を上げて出す（major・1.2.3 も）
+go run ./_cmd/build.go versionup       # 版上げとコミットだけ（タグは打たない。**Actions で公開するときはこれ**。minor・major・1.2.3 も）
 go run ./_cmd/build.go check           # go.mod に replace が無いか・go build ./... が通るか
 ```
 
@@ -25,23 +54,25 @@ go run ./_cmd/build.go check           # go.mod に replace が無いか・go bu
 - 上げた先のタグがすでにあれば止まる（`_cmd/version` とタグがずれている。版を書いて出す）
 - 標準の `sync` / `install` / `audit` / `ldflags` は無い（Wails のアプリもビルド情報のファイルも無いため）
 
-### 配る zip を作る（`dist`。2026-12-26）
+### 配る zip を作る（`dist`・`starter`。2026-12-26）
+
+公開する zip は Actions が作る。手元で動かすのは試すときだけ（同じコマンドなので同じものができる）:
 
 ```
-go run ./_cmd/suteme-training -export-starter -gzip -out <モデル> <描いた盤>   # starter-model.md「書き出し方」
-go run ./_cmd/build.go dist -starter <モデル>                                # _dist/ に zip を 2 つ
+go run ./_cmd/build.go dist                      # 学習ツール
+go run ./_cmd/build.go starter [-fonts <フォルダ>]   # 入門用モデル（フォントを取る → 盤を描く → 書き出す → 確かめる）
 ```
 
 | zip | 中身 |
 |---|---|
 | `suteme-training-<版>_<OS>_<CPU>.zip` | 学習ツールの exe・`README.txt`・`LICENSE.txt`・`THIRD_PARTY_LICENSES.txt` |
-| `suteme-starter-<版>.zip` | `starter/`（入門用モデルの 3 つのファイル）・`README.txt`・`LICENSE.txt` |
+| `suteme-starter-<番号>.zip` | `starter/`（入門用モデルの 3 つのファイル）・`README.txt`・`LICENSE.txt` |
 
-- **入門用モデルは、できた exe 自身に確かめさせる**（`-check-starter`・`training.CheckStarter`）。描いた盤だけの印が無い・
-  記録に無いファイルがある・足りない・読めない・件数が記録と違う、のどれかなら、**zip を 1 つも書かずに止まる**
-- **同じモデルを ikkyoku の `dist -model` にも渡すこと**（焼き込むものと、育てるときの土台をそろえる）
-- **HEAD がその版のタグでないか、未コミットの変更があれば、名前に `-dev` が付く。** 公開するのは `-dev` の付かないものだけ。
-  `deploy` でタグを打った直後に作る
+- **入門用モデルは、できた学習ツール自身に確かめさせる**（`-check-starter`・`training.CheckStarter`）。描いた盤だけの印が無い・
+  記録に無いファイルがある・足りない・読めない・件数が記録と違う、のどれかなら、**zip を書かずに止まる**
+- **名前に `-dev` が付いたものは公開しない。** 付くのは、学習ツールは HEAD がその版のタグでないか未コミットの変更があるとき、
+  入門用モデルはその番号のタグがもうあるか未コミットの変更があるとき
+- フォントは毎回 170MB ほど取ってくる。`-fonts` にフォルダを渡すと、そこに置いて次から使い回す（ハッシュは毎回見る）
 - ⚠️ **`dist/` ではなく `_dist/`。** `dist/` は配布用の書き出し（手元の局面から作ったモデル）の行き先なので、
   配ってよいものと混ぜない
 - 表記は `_cmd/licenses.go` が、できた exe に入っているものから毎回作る。文の無い依存が増えたら止まるので、
@@ -55,3 +86,20 @@ go run ./_cmd/build.go dist -starter <モデル>                                
   ので、ルートのパッケージで埋め込んで公開している
 - リリースの間のコミットでも版は直前のリリースのままなので、**ビルド情報があればコミットを添える**
   （`go build` / `go install` したもの。未コミットの変更があれば「+変更あり」）。`go run` では付かない
+
+### 入門用モデルの版（2026-12-26）
+
+**`_cmd/starter-model/version` が唯一の正**（`1` のような番号だけ）。番号はモデルの記録（`export.json` の `version`）にも入る。
+
+suteme の版と分けたのは、**モデルが変わらないのに番号だけ上がるのを避けるため**。学習ツールの直しのたびに
+同じ中身のモデルが別の番号で増えると、どれを使えばよいのか分からず、ikkyoku も焼き込むものを選べない。
+
+次のどれかを変えたら上げる。⚠️ **上げ忘れても止まらない**（番号が同じなら Actions が断るが、変えたことには気づけない）:
+
+- 作り方（`_cmd/build.go` の `starterBoards`・`starterSeed`・`starterKeep`）とフォント（`_cmd/starter-model/fonts.txt`）
+- 盤の描き方（`_cmd/suteme-synth/`）、駒の切り出しと特徴の取り方・間引き方（`training/starter.go` など）
+- **学習データのファイル形式**（`training_data_v11.bin` の番号）。このときは古いモデルが新しい学習ツールで読めなくなるので、
+  モデルも同時に公開する
+
+同じ番号からは同じ中身ができる（記録の日時を除く。2026-12-26 に、版を分ける前に手元で作ったものと一致することを確かめた）。
+フォントは google/fonts のコミットと SHA-256 で固定してある。
