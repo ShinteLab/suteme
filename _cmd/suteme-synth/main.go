@@ -78,12 +78,16 @@ func boardRand(seed uint64, index int) *rand.Rand {
 	return rand.New(rand.NewPCG(seed, uint64(index)*0x9e3779b97f4a7c15+0x5851f42d4c957f2d))
 }
 
+// labelSeed は段・筋の数字の乱数を、盤の乱数と分けるための値。
+// 分けてあるので、数字の描き方を変えても盤と駒の絵は変わらない（精度を比べやすい）。
+const labelSeed = 0xc2b2ae3d27d4eb4f
+
 // generate は 1 枚分の画像と履歴エントリを作る。
 func generate(lib *fontLib, seed uint64, index int, style string) (*image.RGBA, historyEntry, position) {
 	r := boardRand(seed, index)
 	real := style == "real" || (style == "mix" && r.Float64() < 0.65)
 	pos := randomPosition(r)
-	img, bounds := render(r, lib, pos, real)
+	img, bounds := render(r, boardRand(seed^labelSeed, index), lib, pos, real)
 	return img, historyEntry{
 		ID:          fmt.Sprintf("synth-%05d", index+1),
 		CreatedAt:   createdAt,

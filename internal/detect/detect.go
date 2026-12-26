@@ -89,22 +89,33 @@ func DetectBoard(img image.Image) *region.BoardRegion {
 	return finishRegion(img, best.br)
 }
 
-// finishRegion は検出した窓の仕上げ。前半 3 つは「1マスの滑り」を直すもので、
-// **効く場面が別々なので順に通す**。最後の 1 つは滑りではなく**再現性**のための
-// 工程で、どの窓に落ち着いたにせよ最後に格子線へ合わせ直す。
+// finishRegion は検出した窓の仕上げ。1・2・4 は「1マスの滑り」を直すもので、
+// **効く場面が別々なので順に通す**。3 は滑りではなく**再現性**のための
+// 工程で、どの窓に落ち着いたにせよ格子線へ合わせ直す。
 //
 //  1. `unslipRegion` … 画像からはみ出していたら 1マス内側へ戻す（幾何）
 //  2. `snapToOuterFrame` … 10本のうち最弱の線がはっきり強くなるなら乗り換える（線）
-//  3. `unslipByJudge` … 盤の縁の帯が盤らしいほうへ乗り換える（学習）
-//  4. `SnapToGrid` … 外枠を格子線へサブピクセルで合わせ直す（撮り方に依らせない）
+//  3. `SnapToGrid` … 外枠を格子線へサブピクセルで合わせ直す（撮り方に依らせない）
+//  4. `unslipByJudge` … 盤の縁の帯が盤らしいほうへ乗り換える（学習）。
+//     乗り換えたら、動かした先でもう一度 3 を通す
 //
-// 3 は帯の教師データ（`strip_data_v1.bin`）が無ければ**何もしない**ので、
-// 判定器を置いていない環境の挙動は 1・2・4 までと変わらない。
+// 4 は帯の教師データ（`strip_data_v1.bin`）が無ければ**何もしない**ので、
+// 判定器を置いていない環境の挙動は 1〜3 までと変わらない。
 //
-// **4 は必ず最後**。1〜3 が「どのマス目に乗るか」を決め、4 はその窓を
+// **判定器に渡す前に 3 を通すこと**（2026-12-26）。判定器の教師データは
+// 格子線へ合わせた窓から取る（`stripSamplesFromHistory`）ので、合わせる前の窓を
+// 見せると 0.1マスほどのずれだけで盤の縁を外と読み、**正しい窓を 1マス動かす**
+// （_docs/detect.md「盤面検出」）。
+//
+// **返す窓は必ず 3 を通ったもの**。1・2・4 が「どのマス目に乗るか」を決め、3 はその窓を
 // 動かさずに数px の位置だけを整える（探索は ±0.2マスなので 1マス動かせない）。
 func finishRegion(img image.Image, br *region.BoardRegion) *region.BoardRegion {
-	return SnapToGrid(img, unslipByJudge(img, snapToOuterFrame(img, unslipRegion(img, br)), defaultStripJudge()))
+	br = SnapToGrid(img, snapToOuterFrame(img, unslipRegion(img, br)))
+	moved := unslipByJudge(img, br, defaultStripJudge())
+	if moved == br {
+		return br // 乗り換えていない（合わせ直しても同じなので省く）
+	}
+	return SnapToGrid(img, moved)
 }
 
 // candTolCells は 2 つの候補を「同じ窓」とみなす差（マス単位）。

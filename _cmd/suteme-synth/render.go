@@ -442,8 +442,8 @@ func (s *scene) drawGlyph(g glyph, st *pieceStyle, u, v, bw, bh float64, local f
 	s.c.paint(m, alpha, flat(ink))
 }
 
-// render は局面を画像にし、格子の外枠の座標を返す。
-func render(r *rand.Rand, lib *fontLib, pos position, real bool) (*image.RGBA, boardBounds) {
+// render は局面を画像にし、格子の外枠の座標を返す。labels は段・筋の数字だけに使う乱数。
+func render(r, labels *rand.Rand, lib *fontLib, pos position, real bool) (*image.RGBA, boardBounds) {
 	// マスの幅（出力画素）は 45..85 が中心
 	cw := uni(r, 45, 85)
 	if chance(r, 0.1) {
@@ -554,6 +554,8 @@ func render(r *rand.Rand, lib *fontLib, pos position, real bool) (*image.RGBA, b
 			s.c.fill(polygon(pts...), lineAlpha, line)
 		}
 	}
+
+	s.coordinates(labels, board)
 
 	st := newPieceStyle(r, real, board, s.cw)
 	if len(lib.cursive) > 0 && chance(r, 0.55) {

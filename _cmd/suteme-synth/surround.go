@@ -67,6 +67,36 @@ func (s *scene) background(board rgb) {
 	}
 }
 
+// coordinates は盤の右に段、上に筋の数字を、マスと同じ間隔で書く（6 割の盤）。
+//
+// **帯の判定器（盤の縁か外か）のための絵。** 中継の大盤やアプリは盤と同じ色の地に数字が並び、
+// これを見たことのない判定器は数字の列を盤の 1 列と読んで、枠を 1 マス滑らせる。
+func (s *scene) coordinates(r *rand.Rand, board rgb) {
+	if !chance(r, 0.6) {
+		return
+	}
+	size := uni(r, 0.2, 0.42) * s.cw
+	dx, dy := uni(r, 0.25, 0.6)*s.cw, uni(r, 0.25, 0.6)*s.ch
+	ink := board.mul(uni(r, 0.1, 0.6))
+	if chance(r, 0.2) {
+		ink = rgb{240, 240, 240}
+	}
+	ranks, files := []rune("一二三四五六七八九"), []rune("987654321")
+	if chance(r, 0.2) {
+		ranks = []rune("123456789")
+	}
+	put := func(ch rune, x, y float64) {
+		if gl, ok := s.lib.glyph(s.face, ch); ok {
+			s.drawGlyph(gl, &pieceStyle{}, 0, 0, size*0.9, size, func(u, v float64) vec { return s.warp(x+u, y+v) }, 0, 1, ink)
+		}
+	}
+	for i := range 9 {
+		at := float64(i) + 0.5
+		put(ranks[i], s.gx+9*s.cw+dx, s.gy+at*s.ch)
+		put(files[i], s.gx+at*s.cw, s.gy-dy)
+	}
+}
+
 // stands は左右の余白に駒台と数枚の駒を置く。
 func (s *scene) stands(st *pieceStyle, board rgb, bx0, bx1 float64) {
 	r := s.r
