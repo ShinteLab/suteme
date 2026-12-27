@@ -156,12 +156,14 @@ go run ./_cmd/suteme-training/ -port 8888
 ```
 
 データ（`data/`・`training_data_v11.bin` など）は**起動したディレクトリ**に読み書きする。
-別の場所に置くなら位置引数で渡す（`go install` したバイナリを使う場合はこちら）。
+別の場所に置くなら位置引数で渡す（手元に入れたバイナリを使う場合はこちら）。
 
 ```bash
-go install ./_cmd/suteme-training
-suteme-training -port 8888 D:/path/to/suteme-data
+go run ./_cmd/build.go install -dest D:/path/to/bin
+D:/path/to/bin/suteme-training -port 8888 D:/path/to/suteme-data
 ```
+
+入れる先は `_cmd/local.env` の `DEPLOY_DEST` にも書ける（[`_docs/release.md`](_docs/release.md)「手元に入れる」）。
 
 ゼロからでなく**描いた盤だけの入門用モデルを土台に**始めるなら、書き出した一式（`-export-starter`）を
 データディレクトリの `starter/` に置く。最初の 1 枚から読め、教えた盤はその上に足されていく
