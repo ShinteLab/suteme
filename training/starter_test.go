@@ -2,6 +2,7 @@ package training
 
 import (
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -148,6 +149,31 @@ func TestExportStarter(t *testing.T) {
 	// データディレクトリに学習データを作らない
 	if _, err := os.Stat(recognize.DefaultDataFile); !os.IsNotExist(err) {
 		t.Errorf("データディレクトリに学習データができている: %v", err)
+	}
+}
+
+// TestStarterStripPicks は、帯を取る盤が上限の枚数に収まり、文字だけの盤を足しても選ぶ盤が変わらないことを確かめる。
+func TestStarterStripPicks(t *testing.T) {
+	var entries []HistoryEntry
+	for k := range starterStripBoards * 4 {
+		entries = append(entries, HistoryEntry{ID: fmt.Sprintf("synth-%05d", k+1)})
+	}
+	before := starterStripPicks(entries)
+	for k := range 50 {
+		entries = append(entries, HistoryEntry{ID: fmt.Sprintf("%s%05d", synthTextPrefix, k+1)})
+	}
+	after := starterStripPicks(entries)
+	n := 0
+	for i, p := range after {
+		if p {
+			n++
+		}
+		if want := i < len(before) && before[i]; p != want {
+			t.Fatalf("%s: 帯を取る = %v（%v のはず）", entries[i].ID, p, want)
+		}
+	}
+	if n != starterStripBoards {
+		t.Errorf("帯を取る盤が %d 枚（%d 枚のはず）", n, starterStripBoards)
 	}
 }
 

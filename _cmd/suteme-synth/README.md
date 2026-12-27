@@ -14,10 +14,12 @@ suteme 本体に依存を増やさないよう、独立した Go モジュール
 
 ```bash
 cd _cmd/suteme-synth
-GOWORK=off go run . -fonts <フォントのディレクトリ> -out <出力先> [-n 400] [-seed 1] [-style real|cg|mix]
+GOWORK=off go run . -fonts <フォントのディレクトリ> -out <出力先> [-n 400] [-text 0] [-seed 1] [-style real|cg|mix]
 ```
 
 - `-style` は `real`（実物の盤を真上から撮った風）、`cg`（アプリ・ゲーム風）、`mix`（既定。約 65% が real）
+- `-text` は、駒の形を描かず字だけを置く盤（将棋ソフトの盤面表示・棋書の図面）を足す枚数。ID は `synth-text-` で始まり、
+  `suteme-training -export-starter` はここから帯の教師データを取らない。`-n` の盤の絵は、足しても変わらない
 - 盤の外には、段・筋の数字（6 割の盤）・駒台・無関係な文字や矩形を描く。盤の枠が 1 マス滑るのを直す判定器の材料になる
 - 同じ seed・同じフォント一式なら、並列度によらず同じ出力になる
 - `<out>/data/history.json` に `source` が `synth` でないエントリがあると書き込まない

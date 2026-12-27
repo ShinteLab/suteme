@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strings"
 
 	"github.com/ShinteLab/suteme/internal/detect"
 	"github.com/ShinteLab/suteme/internal/recognize"
@@ -32,6 +33,9 @@ const StarterKeep = 36000
 // 帯は 1 本が駒のサンプル 4 件分の大きさなので、1200 枚ぶん全部だと駒の学習データより大きくなる（20.3MB）。
 // 4 分の 1 にしても 1マス滑りは増えない（_docs/starter-model.md「配る件数」）。
 const starterStripBoards = 300
+
+// synthTextPrefix は、駒の形を描かない文字だけの盤の ID の頭（`_cmd/suteme-synth` が付ける）。
+const synthTextPrefix = "synth-text-"
 
 // StarterOptions は入門用モデルの書き出しの行き先と形。
 type StarterOptions struct {
@@ -85,10 +89,7 @@ func starterSamples() ([]recognize.TrainingSample, []detect.StripSample, int, er
 		}
 	}
 	n := len(h.Entries)
-	withStrip := make([]bool, n)
-	for k, m := 0, min(n, starterStripBoards); k < m; k++ {
-		withStrip[k*n/m] = true
-	}
+	withStrip := starterStripPicks(h.Entries)
 	per := make([][]recognize.TrainingSample, n)
 	strips := make([][]detect.StripSample, n)
 	errs := make([]error, n)
@@ -106,6 +107,23 @@ func starterSamples() ([]recognize.TrainingSample, []detect.StripSample, int, er
 		allStrips = append(allStrips, strips[i]...)
 	}
 	return MergeSamples(per...), allStrips, n, nil
+}
+
+// starterStripPicks は帯の教師データを取る盤を選ぶ（`starterStripBoards` 枚まで。等間隔）。
+//
+// **文字だけの盤からは取らない。** 混ぜると、実物の盤で枠が 1マス滑る局面が増える（_docs/starter-model.md「文字だけの盤を足す」）。
+func starterStripPicks(entries []HistoryEntry) []bool {
+	var from []int
+	for i, e := range entries {
+		if !strings.HasPrefix(e.ID, synthTextPrefix) {
+			from = append(from, i)
+		}
+	}
+	picks := make([]bool, len(entries))
+	for k, m := 0, min(len(from), starterStripBoards); k < m; k++ {
+		picks[from[k*len(from)/m]] = true
+	}
+	return picks
 }
 
 // thinKeepRatio は駒種の比率を保ったまま、合計 keep 件まで間引く（keep 以下なら全部残す）。

@@ -43,6 +43,7 @@ go run ./_cmd/build.go deploy          # 手元だけで出すとき: check → 
 go run ./_cmd/build.go deploy minor    # minor を上げて出す（major・1.2.3 も）
 go run ./_cmd/build.go versionup       # 版上げとコミットだけ（タグは打たない。**Actions で公開するときはこれ**。minor・major・1.2.3 も）
 go run ./_cmd/build.go check           # go.mod に replace が無いか・go build ./... が通るか
+go run ./_cmd/build.go install         # 学習ツールを手元に入れる（go install ./_cmd/suteme-training を呼ぶだけ）
 ```
 
 - 引数なしの版上げは、`v`+今の版のタグがあれば patch +1、無ければ（まだ出していなければ）今の版のまま
@@ -52,7 +53,7 @@ go run ./_cmd/build.go check           # go.mod に replace が無いか・go bu
 - 未コミットの変更があると `deploy` は止まる（`check` で見たものとタグの中身をそろえるため。追跡していないファイルは見ない）
 - 直前のリリースのあと何もコミットしていなければ何もしない（同じ中身で patch だけ上がるのを防ぐ。版や `minor` を書けば出せる）
 - 上げた先のタグがすでにあれば止まる（`_cmd/version` とタグがずれている。版を書いて出す）
-- 標準の `sync` / `install` / `audit` / `ldflags` は無い（Wails のアプリもビルド情報のファイルも無いため）
+- 標準の `sync` / `audit` / `ldflags` は無い（Wails のアプリもビルド情報のファイルも無いため）
 
 ### 配る zip を作る（`dist`・`starter`。2026-12-26）
 
@@ -96,7 +97,7 @@ suteme の版と分けたのは、**モデルが変わらないのに番号だ�
 
 次のどれかを変えたら上げる。⚠️ **上げ忘れても止まらない**（番号が同じなら Actions が断るが、変えたことには気づけない）:
 
-- 作り方（`_cmd/build.go` の `starterBoards`・`starterSeed`・`starterKeep`）とフォント（`_cmd/starter-model/fonts.txt`）
+- 作り方（`_cmd/build.go` の `starterBoards`・`starterText`・`starterSeed`・`starterKeep`）とフォント（`_cmd/starter-model/fonts.txt`）
 - 盤の描き方（`_cmd/suteme-synth/`）、駒の切り出しと特徴の取り方・間引き方（`training/starter.go` など）
 - **学習データのファイル形式**（`training_data_v11.bin` の番号）。このときは古いモデルが新しい学習ツールで読めなくなるので、
   モデルも同時に公開する

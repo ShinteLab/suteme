@@ -8,11 +8,12 @@
 //	go run ./_cmd/build.go versionup minor   minor を上げる（major・1.2.3 も。patch は引数なしと同じ）
 //	go run ./_cmd/build.go check             リリースしてよい状態か（go.mod に replace が無い・go build ./... が通る）
 //	go run ./_cmd/build.go deploy            リリース: check -> versionup -> v+版のタグ（minor・major・1.2.3 も。push しない）
+//	go run ./_cmd/build.go install           学習ツールを go install する
 //	go run ./_cmd/build.go dist              学習ツールの配る zip を _dist/ に作る
 //	go run ./_cmd/build.go starter           入門用モデルを盤を描くところから作り、配る zip を _dist/ に作る（版は suteme と別）
 //
 // ひな形（templates/build.go）との違い。suteme はライブラリで、Wails のアプリもビルド情報のファイルも無い:
-//   - 版は versionFile の 1 行だけで、ほかのファイルへ写さない。sync・install・audit・ldflags は無い
+//   - 版は versionFile の 1 行だけで、ほかのファイルへ写さない。sync・audit・ldflags は無い。install は go install を呼ぶだけ
 //   - deploy はビルドしたものをどこにもコピーしない。使う側はタグの版を go get する
 //   - dist が作るのは学習ツール（_cmd/suteme-training）の zip。入門用モデルの zip は starter（下の「starter」）
 //   - check は go.mod と go build を見る。deploy は版を書き換える前に check を通す（失敗しても何も残らない）
@@ -67,6 +68,7 @@ commands:
   versionup [minor|major|X.Y.Z]   bump the version and commit (no argument: patch +1 if released; no tag)
   check                           check that go.mod has no replace and go build ./... passes
   deploy [minor|major|X.Y.Z]      check -> versionup -> tag v+version (does not push)
+  install                         go install suteme-training
   dist                            make the release zip of suteme-training in _dist/
   starter [-fonts dir]            draw the boards, make the starter model and its release zip in _dist/ (own version)
 `
@@ -90,6 +92,8 @@ func main() {
 		err = cmdCheck(args)
 	case "deploy":
 		err = cmdDeploy(args)
+	case "install":
+		err = cmdInstall(args)
 	case "dist":
 		err = cmdDist(args)
 	case "starter":
@@ -337,6 +341,17 @@ func cmdDeploy(args []string) error {
 }
 
 // ---------------------------------------------------------------------------
+// install
+
+// cmdInstall は学習ツールを go install する
+func cmdInstall(args []string) error {
+	if err := parseArgs(flag.NewFlagSet("install", flag.ExitOnError), args, 0); err != nil {
+		return err
+	}
+	return run("go", "install", toolPkg)
+}
+
+// ---------------------------------------------------------------------------
 // dist
 
 // cmdDist は学習ツールの配る zip（suteme-training-<版>_<OS>_<CPU>.zip）を作る。中身は exe・使い方・ライセンス表記。
@@ -429,6 +444,7 @@ const (
 
 	// 作り方。⚠️ 変えたら starterVersionFile を上げる
 	starterBoards = 1200
+	starterText   = 200 // 文字だけの盤（starterBoards とは別に足す）
 	starterSeed   = 11
 	starterKeep   = 36000
 )
@@ -478,7 +494,7 @@ func cmdStarter(args []string) error {
 
 	// suteme-synth は別のモジュールなので、その場所で動かす
 	synth := exec.Command("go", "run", ".", "-fonts", used, "-out", drawn,
-		"-n", strconv.Itoa(starterBoards), "-seed", strconv.Itoa(starterSeed))
+		"-n", strconv.Itoa(starterBoards), "-text", strconv.Itoa(starterText), "-seed", strconv.Itoa(starterSeed))
 	synth.Dir = "_cmd/suteme-synth"
 	synth.Env = append(os.Environ(), "GOWORK=off")
 	if err := runCmd(synth); err != nil {

@@ -263,9 +263,7 @@ func TestFinishRegionJudgesAlignedWindow(t *testing.T) {
 		t.Fatal("前提: 合わせる前の窓を見せると動くはず")
 	}
 
-	SetStripJudge(j)
-	t.Cleanup(ResetStripJudge)
-	if got := finishRegion(img, in); got.Bounds != aligned.Bounds {
+	if got := finishRegion(img, in, j); got.Bounds != aligned.Bounds {
 		t.Errorf("正しい窓が動いた: %v, want %v", got.Bounds, aligned.Bounds)
 	}
 }

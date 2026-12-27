@@ -23,7 +23,7 @@ sfen, err := suteme.LoadSFEN(img)
 | ゲーム画面（真正面） | ◎ | ◎ 推奨 |
 | 実物の盤を撮った TV 中継画像 | ○ | △ 成駒は人間でも判別しづらい |
 | 写真（斜め撮影） | × | × 射影変換が未実装 |
-| 駒の形を描かず文字だけの盤 | ○ | × 空判定・向き判定の前提が崩れる |
+| 駒の形を描かず文字だけの盤 | ◎ | △ 同じ書体を 2 枚ほど教えれば読める（教えていないと駒の 9 割弱）|
 
 - **駒台（持ち駒）の画像認識は未実装。** 盤上の駒数から逆算した不足分を、
   便宜的にどちらかの駒台へ寄せることはできる（`WithHandTo`）。
@@ -159,7 +159,7 @@ go run ./_cmd/suteme-training/ -port 8888
 別の場所に置くなら位置引数で渡す（`go install` したバイナリを使う場合はこちら）。
 
 ```bash
-go install ./_cmd/suteme-training
+go run ./_cmd/build.go install    # go install ./_cmd/suteme-training と同じ
 suteme-training -port 8888 D:/path/to/suteme-data
 ```
 

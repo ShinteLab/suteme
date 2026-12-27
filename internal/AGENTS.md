@@ -18,7 +18,7 @@
 |---|---|---|
 | `region`（盤の外枠） | `region.go` | **盤の外枠とマス割り**: `BoardRegion` / `BoardRegionFromRect`・マスの切り出し `ExtractCell`（余白は盤の外枠で切る）・盤の地色 `BoardColor` |
 | `imaging`（下回り） | `imaging.go` | グレースケール変換・`BoxBlur`（分離＋窓和）・Sobel・`Rotate180`・面積平均の縮小（`ResizeGray`）・輝度の中央値 |
-| | `grayplane.go` | **盤の範囲の輝度を先に作る**: `WithGrayPlane`（切り出し・検証・地色・見えないマスが同じ輝度を読む）・`ExactGray`（元の読み方と値が同じときだけ使う口）・`ParallelFor` |
+| | `grayplane.go` | **盤の範囲の輝度を先に作る**: `WithGrayPlane`（切り出し・検証・地色・見えないマスが同じ輝度を読む）・`ExactGray`（元の読み方と値が同じときだけ使う口）・範囲のぼかし `BlurredGray`（全体を 1 回ぼかして写す）・`ParallelFor` |
 | | `cell.go` | **マスの切り出し画像** `Cell`（余白を除いた本当のマスの範囲 `Inner` を添える）・`SubImage` |
 | | `draw.go` | 画像の複製（`CloneRGBA`）|
 | `fileio`（下回り） | `fileio.go` | **ファイル表現の下回り**: float32 への丸め（`Quantize`）・`AsPeeker` |

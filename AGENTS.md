@@ -94,7 +94,7 @@ $env:SUTEME_SLOW=1; go test -timeout 6h ./...   # 計測まで全部
 |---|---|
 | `-short` | 重い leave-one-out（`TestShiftRobustness` / `TestUnslipHoldout`）を外す |
 | 既定 | **t.Error を持つテストは全部走る。** 落ちうるものを外さない |
-| `SUTEME_SLOW=1` | `t.Error` を 1 つも持たない計測（`TestKNNHoldout` / `TestKNNCellHoldout` / `TestLearningCurve` / `TestSameSourceEffect` / `TestEvaluateSavedBoards` / `TestSourceCoverage` / `TestVarietyVsThickness` / `TestLookHoldout`）と、判定に使っていない数字（`TestShiftRobustness` の +2/+4px と局面ホールドアウト）|
+| `SUTEME_SLOW=1` | `t.Error` を 1 つも持たない計測（`TestKNNHoldout` / `TestKNNCellHoldout` / `TestLearningCurve` / `TestSameSourceEffect` / `TestEvaluateSavedBoards` / `TestSourceCoverage` / `TestVarietyVsThickness` / `TestLookHoldout` / `TestPieceClassHoldout`）と、判定に使っていない数字（`TestShiftRobustness` の +2/+4px と局面ホールドアウト）|
 
 **`SUTEME_SLOW` はファイルを書き換えるものには効かない。**
 `SUTEME_REBUILD`（学習データの作り直し）と CSV を吐くダンプ系
@@ -138,7 +138,7 @@ ikkyoku などの使う側は `suteme.X`（認識する側）と `training.X`（
 | ほか | 役割 |
 |---|---|
 | `_cmd/suteme-training/` | 学習用Webサーバの起動コマンド（`training.ServeWith` を呼ぶ）・**ログの出力先**（標準エラー + `<データディレクトリ>/logs/` の日ごとのファイル。`logfile.go`）|
-| `_cmd/build.go` / `_cmd/version` | **版上げ・リリース**: 版の更新・コミット・タグ打ち・配る zip（`go run ./_cmd/build.go`）/ 版そのもの |
+| `_cmd/build.go` / `_cmd/version` | **版上げ・リリース**: 版の更新・コミット・タグ打ち・手元に入れる・配る zip（`go run ./_cmd/build.go`）/ 版そのもの |
 | `.github/workflows/` / `INSTALL.md` / `_cmd/starter-model/` | 公開用の zip を作る Actions（学習ツール・入門用モデル）/ 初回起動の案内 / **入門用モデルの版**とフォントの一覧（`_docs/release.md`） |
 | `_cmd/licenses.go` / `_cmd/licenses/` / `_cmd/release/` | 配る zip に入れるライセンス表記を作る / 文が付いてこないものの写し / zip の `README.txt` |
 

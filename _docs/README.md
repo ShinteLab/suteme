@@ -13,12 +13,14 @@
 | 盤領域の絞り込み（`segment.go`） | [`detect.md`](detect.md) |
 | 盤面検出の検証（`validate.go`） | [`detect.md`](detect.md) |
 | 「半分の周期」で 1.00 が出る当たり方 | [`detect.md`](detect.md) |
+| もっと大きい格子の一部（`gridContinues`） | [`detect.md`](detect.md) |
 | 見えないマス（`visible.go` / `CellDebug.Hidden`） | [`detect.md`](detect.md) |
 | 頭が上辺を覆うと検出が 1 段ずれる（`unslipRegion` / `occludedConfidence`） | [`detect.md`](detect.md) |
 | 駒分類（`classify.go`） | [`classify.md`](classify.md) |
 | シフト不変性（`ResizeGray` + `shiftOffsets`） | [`recognize.md`](recognize.md) |
 | 駒種認識 NN（`model.go` + `training/`） | [`recognize.md`](recognize.md) |
 | 駒種認識 k-NN（`knn.go`）— 現在の主認識器 | [`recognize.md`](recognize.md) |
+| 駒種ごとの成績 | [`recognize.md`](recognize.md) |
 | 駒台推定・盤面検証（`komadai.go` → `core/sfen`） | [`recognize.md`](recognize.md) |
 | 認識フロー（ハイブリッド方式） | [`recognize.md`](recognize.md) |
 | 向きの回転照合（`BoardOrient` / `KNN.PieceDistance`） | [`recognize.md`](recognize.md) |
@@ -73,6 +75,9 @@
 | 履歴・再入力・履歴からの学習 | [`training-server.md`](training-server.md) |
 | データの永続化 | [`training-server.md`](training-server.md) |
 | 対応画像タイプ | [`data-collection.md`](data-collection.md) |
+| 文字だけの盤 | [`data-collection.md`](data-collection.md) |
+| 文字だけの盤を足す（入門用モデル） | [`starter-model.md`](starter-model.md) |
+| 距離の白色化 | [`starter-model.md`](starter-model.md) |
 | 学習データの集め方（「同じ出所を厚く」） | [`data-collection.md`](data-collection.md) |
 | 直した課題の記録 | [`history.md`](history.md) |
-| 版上げ・リリース・配る zip（`_cmd/build.go`） | [`release.md`](release.md) |
+| 版上げ・リリース・手元に入れる・配る zip（`_cmd/build.go`） | [`release.md`](release.md) |

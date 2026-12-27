@@ -35,22 +35,30 @@ const segSkipConfidence = 0.9
 // **同点なら「別々の ROI から同じ窓が出た数」（票）が多いほう**を採り、
 // それも同じなら先に見つけたものを残す（`candidateSet`）。
 func DetectBoard(img image.Image) *region.BoardRegion {
+	return DetectBoardWith(img, defaultStripJudge())
+}
+
+// DetectBoardWith は、既定の帯の判定器（`SetStripJudge`）の代わりに j を使う `DetectBoard`。nil なら使わない。
+//
+// 既定の判定器はプロセス全体の状態なので、判定器を取り替えながら並列に測るとき（`TestUnslipHoldout`）はこちらを使う
+func DetectBoardWith(img image.Image, j *StripJudge) *region.BoardRegion {
 	// 候補の検証・微調整が読む輝度を、画像全体ぶん先に作っておく（grayplane.go）
 	planed := imaging.WithGrayPlane(img, img.Bounds())
 	// *image.RGBA なら検証用の輝度がそのまま `ConvertGray(img)` と同じ値になる
 	// （`TestRGBAGrayMatchesCopy`）
-	gray, ok := imaging.ExactGray(planed, img.Bounds())
-	if !ok {
-		gray = imaging.ConvertGray(img)
+	var blurred *image.Gray
+	if _, ok := imaging.ExactGray(planed, img.Bounds()); ok {
+		blurred = imaging.BlurredGray(planed, img.Bounds())
+	} else {
+		blurred = imaging.BoxBlur(imaging.ConvertGray(img), 2)
 	}
 	img = planed
-	blurred := imaging.BoxBlur(gray, 2)
 	edges := imaging.Sobel(blurred)
 
 	whole := detectBoardIn(edges, img.Bounds())
-	wholeConf := ValidateBoard(img, whole)
+	wholeConf := boardConfidence(img, whole)
 	if wholeConf >= segSkipConfidence {
-		return finishRegion(img, whole)
+		return finishRegion(img, whole, j)
 	}
 
 	set := &candidateSet{}
@@ -86,7 +94,7 @@ func DetectBoard(img image.Image) *region.BoardRegion {
 	// 135 局面で 131 → 130 と差し引き悪くなる。
 	// なお `e0302032` は逆に、票で選んだ正しい窓 (473,166)-(1082,854)（0.44マス）を
 	// snap が (465,101)-(1081,756)（0.72マス）へ動かしてしまう例（後述の課題）
-	return finishRegion(img, best.br)
+	return finishRegion(img, best.br, j)
 }
 
 // finishRegion は検出した窓の仕上げ。1・2・4 は「1マスの滑り」を直すもので、
@@ -99,7 +107,7 @@ func DetectBoard(img image.Image) *region.BoardRegion {
 //  4. `unslipByJudge` … 盤の縁の帯が盤らしいほうへ乗り換える（学習）。
 //     乗り換えたら、動かした先でもう一度 3 を通す
 //
-// 4 は帯の教師データ（`strip_data_v1.bin`）が無ければ**何もしない**ので、
+// 4 は帯の判定器 j が無ければ（教師データの `strip_data_v1.bin` が無い環境）**何もしない**ので、
 // 判定器を置いていない環境の挙動は 1〜3 までと変わらない。
 //
 // **判定器に渡す前に 3 を通すこと**（2026-12-26）。判定器の教師データは
@@ -109,9 +117,9 @@ func DetectBoard(img image.Image) *region.BoardRegion {
 //
 // **返す窓は必ず 3 を通ったもの**。1・2・4 が「どのマス目に乗るか」を決め、3 はその窓を
 // 動かさずに数px の位置だけを整える（探索は ±0.2マスなので 1マス動かせない）。
-func finishRegion(img image.Image, br *region.BoardRegion) *region.BoardRegion {
+func finishRegion(img image.Image, br *region.BoardRegion, j *StripJudge) *region.BoardRegion {
 	br = SnapToGrid(img, snapToOuterFrame(img, unslipRegion(img, br)))
-	moved := unslipByJudge(img, br, defaultStripJudge())
+	moved := unslipByJudge(img, br, j)
 	if moved == br {
 		return br // 乗り換えていない（合わせ直しても同じなので省く）
 	}
@@ -272,7 +280,7 @@ func snapToOuterFrame(img image.Image, br *region.BoardRegion) *region.BoardRegi
 	if pad.Dx() < 9*3 || pad.Dy() < 9*3 {
 		return br
 	}
-	row, col := lineProjections(imaging.BoxBlur(imaging.RGBAGray(img, pad), 2))
+	row, col := lineProjections(imaging.BlurredGray(img, pad))
 
 	score := func(r image.Rectangle) float64 {
 		v := weakestLineRatio(row, float64(r.Min.Y-pad.Min.Y), float64(r.Dy())/9)
@@ -317,7 +325,7 @@ func snapToOuterFrame(img image.Image, br *region.BoardRegion) *region.BoardRegi
 	}
 	// 乗り換えるのは信頼度を下げないときだけ（滑りを直すなら普通は上がる。
 	// 実測 `2d7bfedf` は 0.90 → 0.96）
-	if ValidateBoard(img, best) < ValidateBoard(img, br) {
+	if boardConfidence(img, best) < boardConfidence(img, br) {
 		return br
 	}
 	return best
@@ -382,7 +390,7 @@ func unslipRegion(img image.Image, br *region.BoardRegion) *region.BoardRegion {
 		return br
 	}
 	cand := region.BoardRegionFromRect(r.Min.X, r.Min.Y, r.Max.X, r.Max.Y)
-	if ValidateBoard(img, cand) >= ValidateBoard(img, br) {
+	if boardConfidence(img, cand) >= boardConfidence(img, br) {
 		return cand
 	}
 	// 遮られたマス（頭・手）を外せば負けないなら戻す
@@ -441,7 +449,7 @@ func occludedConfidence(img image.Image, br *region.BoardRegion) (float64, *regi
 // `lineProjections` を 1 回足すだけで済む。
 // **整合度が上がらなければ元の領域を返す**（縦横比が崩れる場合も同様）。
 func refineRegion(img image.Image, br *region.BoardRegion) (*region.BoardRegion, float64) {
-	base := ValidateBoard(img, br)
+	base := boardConfidence(img, br)
 
 	// 探索の余地として上下左右に半マス広げた範囲で投影を取る
 	padX := br.Bounds.Dx() / 18
@@ -454,7 +462,7 @@ func refineRegion(img image.Image, br *region.BoardRegion) (*region.BoardRegion,
 		return br, base
 	}
 
-	row, col := lineProjections(imaging.BoxBlur(imaging.RGBAGray(img, b), 2))
+	row, col := lineProjections(imaging.BlurredGray(img, b))
 
 	oy, sy := refineAxis(row, float64(br.Bounds.Min.Y-b.Min.Y), float64(br.Bounds.Dy())/9)
 	ox, sx := refineAxis(col, float64(br.Bounds.Min.X-b.Min.X), float64(br.Bounds.Dx())/9)
@@ -466,7 +474,7 @@ func refineRegion(img image.Image, br *region.BoardRegion) (*region.BoardRegion,
 	if !plausibleAspect(refined) {
 		return br, base
 	}
-	if conf := ValidateBoard(img, refined); conf > base {
+	if conf := boardConfidence(img, refined); conf > base {
 		return refined, conf
 	}
 	return br, base

@@ -89,9 +89,18 @@ func normalizeBoundsBy(v string) string {
 	return ""
 }
 
+// historyTime は履歴に残す時刻の形
+const historyTime = "2006-01-02 15:04"
+
 type HistoryEntry struct {
-	ID          string       `json:"id"`
+	ID string `json:"id"`
+	// CreatedAt は局面を最初に登録した時刻、UpdatedAt は最後に保存し直した時刻（保存し直していなければ空）。
+	// どちらも historyTime の形。
+	//
+	// ⚠️ **UpdatedAt の無い古い局面の CreatedAt は、登録ではなく最後に保存した時刻**（2026-12-27 より前は、
+	// 保存のたびに書き直していた。年も入っていない）。その後に保存し直しても、登録の時刻は戻らない
 	CreatedAt   string       `json:"created_at"`
+	UpdatedAt   string       `json:"updated_at,omitempty"`
 	SFEN        string       `json:"sfen"`
 	BoardBounds *BoardBounds `json:"board_bounds,omitempty"`
 	// BoundsBy は BoardBounds を**誰が決めたか**（"detect" / "manual"）。
@@ -756,7 +765,7 @@ func handleSaveSession(w http.ResponseWriter, r *http.Request) {
 
 	entry := HistoryEntry{
 		ID:        id,
-		CreatedAt: time.Now().Format("01/02 15:04"),
+		CreatedAt: time.Now().Format(historyTime),
 		SFEN:      mergeSFEN(req.SFEN, prev.SFEN),
 		Source:    SourceUI,
 		// 画面から保存した＝人が解析タブで見た、ということ。
@@ -768,6 +777,9 @@ func handleSaveSession(w http.ResponseWriter, r *http.Request) {
 		Look: prev.Look,
 		// 最後に保存した接続元（ユーザを作らないので、誰が入力したかの代わり）
 		SavedFrom: savedFrom(r),
+	}
+	if overwrite {
+		entry.CreatedAt, entry.UpdatedAt = prev.CreatedAt, entry.CreatedAt
 	}
 	if overwrite && prev.Source != "" {
 		entry.Source = prev.Source

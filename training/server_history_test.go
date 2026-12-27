@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // 履歴の保存（新規/上書き）と削除。
@@ -108,6 +109,30 @@ func TestSaveSessionOverwritesHistory(t *testing.T) {
 	}
 	if len(loadHistory().Entries) != 2 {
 		t.Errorf("履歴が %d 件（2 件のはず）", len(loadHistory().Entries))
+	}
+}
+
+// 保存し直しても、最初に登録した時刻は変えない（いつ作られた局面なのかが読めなくなる）
+func TestSaveSessionKeepsCreatedAt(t *testing.T) {
+	chdirTemp(t)
+	const board, created = "9/9/9/9/9/9/9/9/9", "2026-01-02 03:04"
+	sess := newTestSession(t)
+	id, _ := postSave(t, sess, board, "")["id"].(string)
+
+	h := loadHistory()
+	if e := h.Entries[0]; e.CreatedAt == "" || e.UpdatedAt != "" {
+		t.Errorf("新規保存: created_at=%q updated_at=%q（updated_at は空のはず）", e.CreatedAt, e.UpdatedAt)
+	}
+	h.Entries[0].CreatedAt = created
+	saveHistoryFile(h)
+
+	postSave(t, sess, board, id, board)
+	e := loadHistory().Entries[0]
+	if e.CreatedAt != created {
+		t.Errorf("保存し直したら created_at が %q に変わった（%q のはず）", e.CreatedAt, created)
+	}
+	if _, err := time.Parse(historyTime, e.UpdatedAt); err != nil {
+		t.Errorf("保存し直したのに updated_at=%q: %v", e.UpdatedAt, err)
 	}
 }
 
