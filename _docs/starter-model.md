@@ -72,7 +72,7 @@ ikkyoku を公開するときに焼き込むモデルの候補。今の配布セ
 
 ```bash
 cd _cmd/suteme-synth
-GOWORK=off go run . -fonts <フォント> -out <描いた盤> -n 1200 -seed 11
+GOWORK=off go run . -fonts <フォント> -out <描いた盤> -n 1200 -text 200 -seed 11
 cd ../..
 go run ./_cmd/suteme-training -export-starter -gzip -out <書き出し先> [-keep 36000] <描いた盤>
 ```
@@ -173,7 +173,7 @@ suteme-training <データディレクトリ>
 - 枚数は 50 / 100 / 200 / 400 で 97.4 / 97.4 / 99.1 / 99.0%（種 11・12 の平均。帯だけは全枚数から取って測った）
 - ⚠️ **帯の教師データは文字だけの盤から取らない**（`starterStripPicks`）。300 枚ぶんを混ぜて取ると、実局面で 1マス滑る局面が
   4 / 1 / 1 / 2 から 9 / 5 / 3 / 4 に増えた。取らなければ帯は足す前とまったく同じになる
-- **配っている版 1 には入っていない。** `_cmd/build.go starter` は `-text` を渡していない
+- **版 2 から入れている**（種 11・200 枚。`_cmd/build.go` の `starterText`）。ほかの節の数字は、足す前の盤 1200 枚で測ったもの
 
 ## 残っている弱点
 

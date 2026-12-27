@@ -444,6 +444,7 @@ const (
 
 	// 作り方。⚠️ 変えたら starterVersionFile を上げる
 	starterBoards = 1200
+	starterText   = 200 // 文字だけの盤（starterBoards とは別に足す）
 	starterSeed   = 11
 	starterKeep   = 36000
 )
@@ -493,7 +494,7 @@ func cmdStarter(args []string) error {
 
 	// suteme-synth は別のモジュールなので、その場所で動かす
 	synth := exec.Command("go", "run", ".", "-fonts", used, "-out", drawn,
-		"-n", strconv.Itoa(starterBoards), "-seed", strconv.Itoa(starterSeed))
+		"-n", strconv.Itoa(starterBoards), "-text", strconv.Itoa(starterText), "-seed", strconv.Itoa(starterSeed))
 	synth.Dir = "_cmd/suteme-synth"
 	synth.Env = append(os.Environ(), "GOWORK=off")
 	if err := runCmd(synth); err != nil {
