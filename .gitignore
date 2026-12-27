@@ -34,9 +34,6 @@ dist/
 # 配る zip（_cmd/build.go dist）
 /_dist/
 
-# 手元だけの値（_cmd/build.go install の入れる先）
-/_cmd/local.env
-
 # suteme-training のログ（データディレクトリの下。_cmd/suteme-training/logfile.go）
 logs/
 

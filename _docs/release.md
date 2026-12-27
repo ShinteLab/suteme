@@ -43,6 +43,7 @@ go run ./_cmd/build.go deploy          # 手元だけで出すとき: check → 
 go run ./_cmd/build.go deploy minor    # minor を上げて出す（major・1.2.3 も）
 go run ./_cmd/build.go versionup       # 版上げとコミットだけ（タグは打たない。**Actions で公開するときはこれ**。minor・major・1.2.3 も）
 go run ./_cmd/build.go check           # go.mod に replace が無いか・go build ./... が通るか
+go run ./_cmd/build.go install         # 学習ツールを手元に入れる（go install ./_cmd/suteme-training を呼ぶだけ）
 ```
 
 - 引数なしの版上げは、`v`+今の版のタグがあれば patch +1、無ければ（まだ出していなければ）今の版のまま
@@ -53,24 +54,6 @@ go run ./_cmd/build.go check           # go.mod に replace が無いか・go bu
 - 直前のリリースのあと何もコミットしていなければ何もしない（同じ中身で patch だけ上がるのを防ぐ。版や `minor` を書けば出せる）
 - 上げた先のタグがすでにあれば止まる（`_cmd/version` とタグがずれている。版を書いて出す）
 - 標準の `sync` / `audit` / `ldflags` は無い（Wails のアプリもビルド情報のファイルも無いため）
-
-### 手元に入れる（`install`）
-
-```
-go run ./_cmd/build.go install [-dest <フォルダ>]
-```
-
-学習ツール（`suteme-training`）をビルドして、手元のフォルダに exe だけを置く。版は上げない。
-入れる先は **git に入れない `_cmd/local.env`** に書く（`-dest` でその場だけ変えられる。どちらも無ければビルドの前に止まる）:
-
-```
-DEPLOY_DEST=D:/Program Files/suteme
-```
-
-- worktree でも動く（`_cmd/local.env` が無ければ本体のチェックアウトのものを読む）
-- **止めるのは、入れる先の exe を使っているものだけ**（Windows。学習の途中でも止まる）。別の場所から動かしている
-  サーバは名前が同じでも止めない。入れたあとの起動はしない
-- ⚠️ **サービスや別のユーザーが動かしている exe は止められない**ので、エラーで止まる（前の exe は残る）。先にサービスを止める
 
 ### 配る zip を作る（`dist`・`starter`。2026-12-26）
 
