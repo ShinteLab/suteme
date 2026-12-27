@@ -77,6 +77,7 @@
 | 対応画像タイプ | [`data-collection.md`](data-collection.md) |
 | 文字だけの盤 | [`data-collection.md`](data-collection.md) |
 | 文字だけの盤を足す（入門用モデル） | [`starter-model.md`](starter-model.md) |
+| 距離の白色化 | [`starter-model.md`](starter-model.md) |
 | 学習データの集め方（「同じ出所を厚く」） | [`data-collection.md`](data-collection.md) |
 | 直した課題の記録 | [`history.md`](history.md) |
 | 版上げ・リリース・手元に入れる・配る zip（`_cmd/build.go`） | [`release.md`](release.md) |
