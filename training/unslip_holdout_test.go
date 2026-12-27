@@ -6,11 +6,10 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"runtime"
-	"sync"
 	"testing"
 
 	"github.com/ShinteLab/suteme/internal/detect"
+	"github.com/ShinteLab/suteme/internal/imaging"
 	"github.com/ShinteLab/suteme/internal/region"
 )
 
@@ -70,9 +69,6 @@ func TestUnslipHoldout(t *testing.T) {
 		t.Skip("帯を作れる局面が足りないのでスキップ")
 	}
 
-	// **元に戻す（自動探索）。** 他のテストが既定の判定器を見る
-	t.Cleanup(detect.ResetStripJudge)
-
 	// ずれ（マス単位）。局面ごとに手動座標と比べる
 	offOf := func(e ent, br *region.BoardRegion) float64 {
 		if br == nil {
@@ -87,47 +83,23 @@ func TestUnslipHoldout(t *testing.T) {
 				math.Abs(float64(r.Dy()-e.man.Dy()))/mch))
 	}
 
-	// **判定器を外した検出（before）だけ先に並列で済ませる。**
-	// 全局面が同じ「判定器なし」を使うので、グローバルを 1 回 nil にすれば
-	// 同時に走らせられる。leave-one-out の after は局面ごとに別の判定器が
-	// 要り、`SetStripJudge` はプロセス全体の状態なので逐次のまま
-	// （並列にするには DetectBoard が判定器を引数で受ける必要がある）。
-	// 実測ではこの前半が全体のほぼ半分
-	detect.SetStripJudge(nil)
-	befores := make([]float64, len(ents))
-	var next int
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	for w := 0; w < runtime.GOMAXPROCS(0); w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for {
-				mu.Lock()
-				i := next
-				next++
-				mu.Unlock()
-				if i >= len(ents) {
-					return
-				}
-				befores[i] = offOf(ents[i], detect.DetectBoard(ents[i].img))
-			}
-		}()
-	}
-	wg.Wait()
-
-	okWith, okWithout, fixed, broke := 0, 0, 0, 0
-	for i, e := range ents {
+	// 局面ごとに独立なので並列に測り、集計とログは局面の順に行う。
+	// 判定器は引数で渡す（`SetStripJudge` はプロセス全体の状態なので、局面ごとに替えられない）
+	befores, afters := make([]float64, len(ents)), make([]float64, len(ents))
+	imaging.ParallelFor(len(ents), func(i int) {
 		var train []detect.StripSample
 		for j, o := range ents {
 			if i != j {
 				train = append(train, o.strips...)
 			}
 		}
-		before := befores[i]
-		detect.SetStripJudge(detect.NewStripJudge(train))
-		after := offOf(e, detect.DetectBoard(e.img))
+		befores[i] = offOf(ents[i], detect.DetectBoardWith(ents[i].img, nil))
+		afters[i] = offOf(ents[i], detect.DetectBoardWith(ents[i].img, detect.NewStripJudge(train)))
+	})
 
+	okWith, okWithout, fixed, broke := 0, 0, 0, 0
+	for i, e := range ents {
+		before, after := befores[i], afters[i]
 		if before <= 0.5 {
 			okWithout++
 		}

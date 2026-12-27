@@ -35,6 +35,13 @@ const segSkipConfidence = 0.9
 // **同点なら「別々の ROI から同じ窓が出た数」（票）が多いほう**を採り、
 // それも同じなら先に見つけたものを残す（`candidateSet`）。
 func DetectBoard(img image.Image) *region.BoardRegion {
+	return DetectBoardWith(img, defaultStripJudge())
+}
+
+// DetectBoardWith は、既定の帯の判定器（`SetStripJudge`）の代わりに j を使う `DetectBoard`。nil なら使わない。
+//
+// 既定の判定器はプロセス全体の状態なので、判定器を取り替えながら並列に測るとき（`TestUnslipHoldout`）はこちらを使う
+func DetectBoardWith(img image.Image, j *StripJudge) *region.BoardRegion {
 	// 候補の検証・微調整が読む輝度を、画像全体ぶん先に作っておく（grayplane.go）
 	planed := imaging.WithGrayPlane(img, img.Bounds())
 	// *image.RGBA なら検証用の輝度がそのまま `ConvertGray(img)` と同じ値になる
@@ -50,7 +57,7 @@ func DetectBoard(img image.Image) *region.BoardRegion {
 	whole := detectBoardIn(edges, img.Bounds())
 	wholeConf := ValidateBoard(img, whole)
 	if wholeConf >= segSkipConfidence {
-		return finishRegion(img, whole)
+		return finishRegion(img, whole, j)
 	}
 
 	set := &candidateSet{}
@@ -86,7 +93,7 @@ func DetectBoard(img image.Image) *region.BoardRegion {
 	// 135 局面で 131 → 130 と差し引き悪くなる。
 	// なお `e0302032` は逆に、票で選んだ正しい窓 (473,166)-(1082,854)（0.44マス）を
 	// snap が (465,101)-(1081,756)（0.72マス）へ動かしてしまう例（後述の課題）
-	return finishRegion(img, best.br)
+	return finishRegion(img, best.br, j)
 }
 
 // finishRegion は検出した窓の仕上げ。1・2・4 は「1マスの滑り」を直すもので、
@@ -99,7 +106,7 @@ func DetectBoard(img image.Image) *region.BoardRegion {
 //  4. `unslipByJudge` … 盤の縁の帯が盤らしいほうへ乗り換える（学習）。
 //     乗り換えたら、動かした先でもう一度 3 を通す
 //
-// 4 は帯の教師データ（`strip_data_v1.bin`）が無ければ**何もしない**ので、
+// 4 は帯の判定器 j が無ければ（教師データの `strip_data_v1.bin` が無い環境）**何もしない**ので、
 // 判定器を置いていない環境の挙動は 1〜3 までと変わらない。
 //
 // **判定器に渡す前に 3 を通すこと**（2026-12-26）。判定器の教師データは
@@ -109,9 +116,9 @@ func DetectBoard(img image.Image) *region.BoardRegion {
 //
 // **返す窓は必ず 3 を通ったもの**。1・2・4 が「どのマス目に乗るか」を決め、3 はその窓を
 // 動かさずに数px の位置だけを整える（探索は ±0.2マスなので 1マス動かせない）。
-func finishRegion(img image.Image, br *region.BoardRegion) *region.BoardRegion {
+func finishRegion(img image.Image, br *region.BoardRegion, j *StripJudge) *region.BoardRegion {
 	br = SnapToGrid(img, snapToOuterFrame(img, unslipRegion(img, br)))
-	moved := unslipByJudge(img, br, defaultStripJudge())
+	moved := unslipByJudge(img, br, j)
 	if moved == br {
 		return br // 乗り換えていない（合わせ直しても同じなので省く）
 	}
