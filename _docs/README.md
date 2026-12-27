@@ -19,6 +19,7 @@
 | シフト不変性（`ResizeGray` + `shiftOffsets`） | [`recognize.md`](recognize.md) |
 | 駒種認識 NN（`model.go` + `training/`） | [`recognize.md`](recognize.md) |
 | 駒種認識 k-NN（`knn.go`）— 現在の主認識器 | [`recognize.md`](recognize.md) |
+| 駒種ごとの成績 | [`recognize.md`](recognize.md) |
 | 駒台推定・盤面検証（`komadai.go` → `core/sfen`） | [`recognize.md`](recognize.md) |
 | 認識フロー（ハイブリッド方式） | [`recognize.md`](recognize.md) |
 | 向きの回転照合（`BoardOrient` / `KNN.PieceDistance`） | [`recognize.md`](recognize.md) |
