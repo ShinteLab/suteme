@@ -94,7 +94,7 @@ $env:SUTEME_SLOW=1; go test -timeout 6h ./...   # 計測まで全部
 |---|---|
 | `-short` | 重い leave-one-out（`TestShiftRobustness` / `TestUnslipHoldout`）を外す |
 | 既定 | **t.Error を持つテストは全部走る。** 落ちうるものを外さない |
-| `SUTEME_SLOW=1` | `t.Error` を 1 つも持たない計測（`TestKNNHoldout` / `TestKNNCellHoldout` / `TestLearningCurve` / `TestSameSourceEffect` / `TestEvaluateSavedBoards` / `TestSourceCoverage` / `TestVarietyVsThickness` / `TestLookHoldout`）と、判定に使っていない数字（`TestShiftRobustness` の +2/+4px と局面ホールドアウト）|
+| `SUTEME_SLOW=1` | `t.Error` を 1 つも持たない計測（`TestKNNHoldout` / `TestKNNCellHoldout` / `TestLearningCurve` / `TestSameSourceEffect` / `TestEvaluateSavedBoards` / `TestSourceCoverage` / `TestVarietyVsThickness` / `TestLookHoldout` / `TestPieceClassHoldout`）と、判定に使っていない数字（`TestShiftRobustness` の +2/+4px と局面ホールドアウト）|
 
 **`SUTEME_SLOW` はファイルを書き換えるものには効かない。**
 `SUTEME_REBUILD`（学習データの作り直し）と CSV を吐くダンプ系

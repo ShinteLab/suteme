@@ -132,6 +132,10 @@ type pieceStyle struct {
 	wobble               [6]float64
 	cursive              int     // 成駒の崩し字の書体（fontLib.cursive の番号。-1 なら使わない）
 	toWidth              float64 // 2 文字の駒の「と」の幅（高さに対する割合）。実物は細長い
+
+	text     bool    // 駒の形を描かず字だけを置く（text.go）
+	textSize float64 // 字の大きさ（マスに対する割合）
+	posY     float64 // 字の上下のずれ（マスに対する割合）
 }
 
 // textBox は字を収める枠（駒の幅・高さに対する割合）。u, v は中心。
@@ -330,6 +334,10 @@ func cursiveLabel(r *rand.Rand, st *pieceStyle, kind int, text []rune) []rune {
 
 // drawPiece は center（盤面座標）に駒を描く。angle は時計回りのラジアン。
 func (s *scene) drawPiece(st *pieceStyle, pc piece, center vec, angle, scale float64) {
+	if st.text {
+		s.drawText(st, pc, center, scale)
+		return
+	}
 	r := s.r
 	k := sizeFactor[pc.kind]
 	w := st.width * s.cw * k * scale * uni(r, 0.97, 1.03)
@@ -443,7 +451,7 @@ func (s *scene) drawGlyph(g glyph, st *pieceStyle, u, v, bw, bh float64, local f
 }
 
 // render は局面を画像にし、格子の外枠の座標を返す。labels は段・筋の数字だけに使う乱数。
-func render(r, labels *rand.Rand, lib *fontLib, pos position, real bool) (*image.RGBA, boardBounds) {
+func render(r, labels *rand.Rand, lib *fontLib, pos position, real, text bool) (*image.RGBA, boardBounds) {
 	// マスの幅（出力画素）は 45..85 が中心
 	cw := uni(r, 45, 85)
 	if chance(r, 0.1) {
@@ -483,6 +491,9 @@ func render(r, labels *rand.Rand, lib *fontLib, pos position, real bool) (*image
 	board := boardColor(r)
 	if !real && chance(r, 0.15) {
 		board = hsv(uni(r, 0, 60), uni(r, 0, 0.12), uni(r, 0.6, 0.9))
+	}
+	if text && chance(r, 0.3) { // 棋書の図面のような白い地
+		board = hsv(uni(r, 0, 60), uni(r, 0, 0.05), uni(r, 0.93, 1))
 	}
 	s.background(board)
 
@@ -560,6 +571,9 @@ func render(r, labels *rand.Rand, lib *fontLib, pos position, real bool) (*image
 	st := newPieceStyle(r, real, board, s.cw)
 	if len(lib.cursive) > 0 && chance(r, 0.55) {
 		st.cursive = r.IntN(len(lib.cursive))
+	}
+	if text {
+		st = newTextStyle(r, board, s.cw)
 	}
 	for rank := range 9 {
 		for file := range 9 {

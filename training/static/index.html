@@ -1778,7 +1778,7 @@ async function refreshHistory() {
       <span class="hist-check">${done ? '○' : ''}</span>
       <a href="api/history/${e.id}/image" target="_blank" rel="noopener" title="元画像を別ウィンドウで開く（URL に局面 ID が入ります）"><img class="hist-thumb" src="api/history/${e.id}/thumb" loading="lazy" alt=""></a>
       <div style="flex:1;min-width:0">
-        <div style="font-size:11px;color:#888">${idChipHTML(e.id, 'margin-right:6px')}${e.created_at}${savedFromHTML(e.saved_from)}${
+        <div style="font-size:11px;color:#888">${idChipHTML(e.id, 'margin-right:6px')}${e.created_at}${updatedAtHTML(e.updated_at)}${savedFromHTML(e.saved_from)}${
           unverified ? ' <span style="color:#f0a030;border:1px solid #6a5320;border-radius:3px;padding:0 4px" title="APIから登録されました。「再入力」で解析タブに読み込んで確認し、保存し直すと学習に使えます">API / 未確認</span>' : ''}</div>
         <div style="font-size:11px;color:#bbb;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:monospace"
              title="${e.sfen}">${e.sfen}</div>
@@ -1793,6 +1793,11 @@ async function refreshHistory() {
   document.getElementById('hist-select-all').checked = false;
   updateTrainHistoryButton();
   fillHistoryExtras();
+}
+
+// 最後に保存し直した時刻。空は保存し直していない局面
+function updatedAtHTML(at) {
+  return at ? '<span style="color:#666;margin-left:6px" title="最後に保存し直した時刻">更新 ' + escapeHTML(at) + '</span>' : '';
 }
 
 // 最後に保存した接続元（ユーザを作らないので、誰が入力したかの代わり）。空はこの欄ができる前の保存

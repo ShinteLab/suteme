@@ -97,7 +97,7 @@ suteme の版と分けたのは、**モデルが変わらないのに番号だ�
 
 次のどれかを変えたら上げる。⚠️ **上げ忘れても止まらない**（番号が同じなら Actions が断るが、変えたことには気づけない）:
 
-- 作り方（`_cmd/build.go` の `starterBoards`・`starterSeed`・`starterKeep`）とフォント（`_cmd/starter-model/fonts.txt`）
+- 作り方（`_cmd/build.go` の `starterBoards`・`starterText`・`starterSeed`・`starterKeep`）とフォント（`_cmd/starter-model/fonts.txt`）
 - 盤の描き方（`_cmd/suteme-synth/`）、駒の切り出しと特徴の取り方・間引き方（`training/starter.go` など）
 - **学習データのファイル形式**（`training_data_v11.bin` の番号）。このときは古いモデルが新しい学習ツールで読めなくなるので、
   モデルも同時に公開する

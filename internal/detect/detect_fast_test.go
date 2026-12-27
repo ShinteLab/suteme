@@ -234,13 +234,13 @@ func TestValidateBoardMatchesNaive(t *testing.T) {
 			region.BoardRegionFromRect(-20, 10, testutil.Cell*9-15, testutil.Cell*9+30),
 		} {
 			want := validateBoardNaive(img, br)
-			if got := ValidateBoard(img, br); got != want {
+			if got := boardConfidence(img, br); got != want {
 				t.Errorf("%s %v: %v, want %v", name, br.Bounds, got, want)
 			}
 			// 検出の中で使う控え（同じ値を返すこと）
 			p := imaging.WithGrayPlane(img, b)
 			for i := 0; i < 2; i++ {
-				if got := ValidateBoard(p, br); got != want {
+				if got := boardConfidence(p, br); got != want {
 					t.Errorf("%s %v（控え %d 回目）: %v, want %v", name, br.Bounds, i, got, want)
 				}
 			}
