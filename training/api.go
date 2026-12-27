@@ -412,7 +412,7 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 
 	entry := HistoryEntry{
 		ID:          id,
-		CreatedAt:   time.Now().Format("01/02 15:04"),
+		CreatedAt:   time.Now().Format(historyTime),
 		SFEN:        sfenStr,
 		BoardBounds: bounds,
 		BoundsBy:    normalizeBoundsBy(r.FormValue("bounds_by")),
