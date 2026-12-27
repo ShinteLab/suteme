@@ -46,12 +46,13 @@ func DetectBoardWith(img image.Image, j *StripJudge) *region.BoardRegion {
 	planed := imaging.WithGrayPlane(img, img.Bounds())
 	// *image.RGBA なら検証用の輝度がそのまま `ConvertGray(img)` と同じ値になる
 	// （`TestRGBAGrayMatchesCopy`）
-	gray, ok := imaging.ExactGray(planed, img.Bounds())
-	if !ok {
-		gray = imaging.ConvertGray(img)
+	var blurred *image.Gray
+	if _, ok := imaging.ExactGray(planed, img.Bounds()); ok {
+		blurred = imaging.BlurredGray(planed, img.Bounds())
+	} else {
+		blurred = imaging.BoxBlur(imaging.ConvertGray(img), 2)
 	}
 	img = planed
-	blurred := imaging.BoxBlur(gray, 2)
 	edges := imaging.Sobel(blurred)
 
 	whole := detectBoardIn(edges, img.Bounds())
@@ -279,7 +280,7 @@ func snapToOuterFrame(img image.Image, br *region.BoardRegion) *region.BoardRegi
 	if pad.Dx() < 9*3 || pad.Dy() < 9*3 {
 		return br
 	}
-	row, col := lineProjections(imaging.BoxBlur(imaging.RGBAGray(img, pad), 2))
+	row, col := lineProjections(imaging.BlurredGray(img, pad))
 
 	score := func(r image.Rectangle) float64 {
 		v := weakestLineRatio(row, float64(r.Min.Y-pad.Min.Y), float64(r.Dy())/9)
@@ -461,7 +462,7 @@ func refineRegion(img image.Image, br *region.BoardRegion) (*region.BoardRegion,
 		return br, base
 	}
 
-	row, col := lineProjections(imaging.BoxBlur(imaging.RGBAGray(img, b), 2))
+	row, col := lineProjections(imaging.BlurredGray(img, b))
 
 	oy, sy := refineAxis(row, float64(br.Bounds.Min.Y-b.Min.Y), float64(br.Bounds.Dy())/9)
 	ox, sx := refineAxis(col, float64(br.Bounds.Min.X-b.Min.X), float64(br.Bounds.Dx())/9)

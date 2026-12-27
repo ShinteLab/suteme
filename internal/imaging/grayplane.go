@@ -32,6 +32,49 @@ type GrayPlaned struct {
 	// キーは BoardRegion の値そのもの（外枠とマス割り）。`ValidateBoard` は
 	// 画像と窓だけで決まるので、控えを返しても値は変わらない
 	Confs sync.Map // BoardRegion → float64
+
+	// blurred は Gray 全体を 1 回ぼかしたもの（`BlurredGray` が最初に要るときに作る）
+	blurOnce sync.Once
+	blurred  *image.Gray
+}
+
+// blurRadius は盤の検出が使うぼかしの半径
+const blurRadius = 2
+
+// BlurredGray は `BoxBlur(RGBAGray(img, r), 2)` と画素単位で同じものを返す。
+//
+// 検出は少しずつ違う範囲を何十回もぼかすので、先に作った輝度があれば、全体を 1 回だけぼかして内側を写す。
+//
+// ⚠️ **範囲の縁 2px は写せない。** `BoxBlur` は範囲の外を縁の画素で埋めるので、全体のぼかし（外の画素が混じる）とは
+// 値が違う。そこだけ範囲の中でぼかし直す（回帰テストは `TestBlurredGrayMatchesBoxBlur`）
+func BlurredGray(img image.Image, r image.Rectangle) *image.Gray {
+	const strip = 2 * blurRadius // 縁 2px のぼかしが読む幅
+	g := RGBAGray(img, r)
+	p, ok := img.(*GrayPlaned)
+	if !ok || !r.In(p.Area) || r.Dx() <= strip || r.Dy() <= strip {
+		return BoxBlur(g, blurRadius)
+	}
+	p.blurOnce.Do(func() { p.blurred = BoxBlur(p.Gray, blurRadius) })
+	if r == p.Area {
+		return p.blurred
+	}
+
+	dst := image.NewGray(r)
+	put := func(src *image.Gray, part image.Rectangle) {
+		for y := part.Min.Y; y < part.Max.Y; y++ {
+			copy(dst.Pix[dst.PixOffset(part.Min.X, y):][:part.Dx()], src.Pix[src.PixOffset(part.Min.X, y):])
+		}
+	}
+	put(p.blurred, r.Inset(blurRadius))
+	edge := func(read, part image.Rectangle) {
+		put(BoxBlur(g.SubImage(read).(*image.Gray), blurRadius), part)
+	}
+	x0, y0, x1, y1 := r.Min.X, r.Min.Y, r.Max.X, r.Max.Y
+	edge(image.Rect(x0, y0, x1, y0+strip), image.Rect(x0, y0, x1, y0+blurRadius))
+	edge(image.Rect(x0, y1-strip, x1, y1), image.Rect(x0, y1-blurRadius, x1, y1))
+	edge(image.Rect(x0, y0, x0+strip, y1), image.Rect(x0, y0+blurRadius, x0+blurRadius, y1-blurRadius))
+	edge(image.Rect(x1-strip, y0, x1, y1), image.Rect(x1-blurRadius, y0+blurRadius, x1, y1-blurRadius))
+	return dst
 }
 
 // WithGrayPlane は img の area の輝度を先に作っておいた画像を返す。

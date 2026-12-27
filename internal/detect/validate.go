@@ -176,7 +176,7 @@ func gridAlignment(img image.Image, br *region.BoardRegion) float64 {
 		return 0
 	}
 
-	rowProj, colProj := lineProjections(imaging.BoxBlur(imaging.RGBAGray(img, b), 2))
+	rowProj, colProj := lineProjections(imaging.BlurredGray(img, b))
 
 	// br.Bounds は画像からはみ出しうるので、投影の添字は b.Min からの相対にする
 	v, vOn := axisAlignmentOn(rowProj, float64(br.Bounds.Min.Y-b.Min.Y), float64(br.Bounds.Dy())/9)
@@ -300,9 +300,6 @@ func lineProjectionsAxes(blurred *image.Gray, wantRow, wantCol bool) (row, col [
 		return row, col
 	}
 
-	// 画素は Pix から直接読む（GrayAt は 1 回ごとに範囲の確認と PixOffset を回す）
-	pix, stride, base := blurred.Pix, blurred.Stride, blurred.PixOffset(b.Min.X, b.Min.Y)
-	at := func(x, y int) int { return int(pix[base+y*stride+x]) }
 	// 勾配は中央値のヒストグラムに入れるときに 255 で頭打ちにするので、
 	// 先に頭打ちにして 1 バイトで持つ（中央値は同じ）
 	var gx, gy []uint8
@@ -313,15 +310,20 @@ func lineProjectionsAxes(blurred *image.Gray, wantRow, wantCol bool) (row, col [
 		gy = make([]uint8, w*h)
 	}
 	clamp := func(v int) uint8 { return uint8(minInt(absInt(v), 255)) }
+	// 画素は Pix から行ごとに切り出して読む（1 画素ごとの `GrayAt` や位置の計算を省く）
+	line := func(y int) []uint8 { return blurred.Pix[blurred.PixOffset(b.Min.X, b.Min.Y+y):][:w] }
 	for y := 1; y < h-1; y++ {
-		for x := 1; x < w-1; x++ {
-			tl, tc, tr := at(x-1, y-1), at(x, y-1), at(x+1, y-1)
-			bl, bc, br := at(x-1, y+1), at(x, y+1), at(x+1, y+1)
-			if wantCol {
-				gx[y*w+x] = clamp(-tl - 2*at(x-1, y) - bl + tr + 2*at(x+1, y) + br)
+		up, mid, down := line(y-1), line(y), line(y+1)
+		if wantCol {
+			out := gx[y*w:][:w]
+			for x := 1; x < w-1; x++ {
+				out[x] = clamp(int(up[x+1]) - int(up[x-1]) + 2*(int(mid[x+1])-int(mid[x-1])) + int(down[x+1]) - int(down[x-1]))
 			}
-			if wantRow {
-				gy[y*w+x] = clamp(-tl - 2*tc - tr + bl + 2*bc + br)
+		}
+		if wantRow {
+			out := gy[y*w:][:w]
+			for x := 1; x < w-1; x++ {
+				out[x] = clamp(int(down[x-1]) - int(up[x-1]) + 2*(int(down[x])-int(up[x])) + int(down[x+1]) - int(up[x+1]))
 			}
 		}
 	}

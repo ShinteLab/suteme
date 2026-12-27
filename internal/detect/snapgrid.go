@@ -162,7 +162,7 @@ func axisProjection(img image.Image, r image.Rectangle, vertical bool) ([]float6
 	}
 	// **要る軸だけ計算する。** ここは縦線か横線のどちらか一方しか使わないのに
 	// 両方求めていた（`lineProjectionsAxes`）
-	row, col := lineProjectionsAxes(imaging.BoxBlur(imaging.RGBAGray(img, r), 2), !vertical, vertical)
+	row, col := lineProjectionsAxes(imaging.BlurredGray(img, r), !vertical, vertical)
 	if vertical {
 		return col, r.Min.X, true
 	}
