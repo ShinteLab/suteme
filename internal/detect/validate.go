@@ -20,7 +20,19 @@ import (
 // 保存済み 11 局面すべてが誤検出なのに 10 件が 1.00、残り 1 件が 0.94 だった。
 // その結果 detectBoardRegion の「画像全体が盤面」フォールバックが一度も
 // 発動しないという状態になっていた。マス割りの正しさは別に測る必要がある。
+//
+// **格子が外枠の 2 マス先まで続いていれば 0**（`gridContinues`。碁盤・方眼・表の一部を切り取ったもの）。
+// 候補どうしを比べる側（`boardConfidence`）には入れない。
 func ValidateBoard(img image.Image, br *region.BoardRegion) float64 {
+	c := boardConfidence(img, br)
+	if c > 0 && gridContinues(img, br) {
+		return 0
+	}
+	return c
+}
+
+// boardConfidence は `ValidateBoard` のうち、外枠の内側だけを見る部分。検出が候補どうしを比べるのに使う。
+func boardConfidence(img image.Image, br *region.BoardRegion) float64 {
 	if br == nil {
 		return 0
 	}
@@ -238,8 +250,7 @@ const minLineStrength = 8
 // 余白違いの完全一致 217/241）。**2 本では障子が通る**（強いほうから 2 本目は 177・188）。
 // 4 本以上は正例の最小が 4.0 以下になり、格子線の薄い盤を落とす。
 //
-// **負例が 7 枚しか無い条件での値。** 格子の桟が内側に 3 本以上ある絵（表・カレンダー）は
-// これでは落ちない。
+// 格子の桟が内側に 3 本以上ある絵（表・カレンダー）はこれでは落ちない（一部は `gridContinues` が落とす）。
 const minInnerLines = 3
 
 // innerLines は内側 8 本の境界線のうち、`minLineStrength` 以上の線の本数を返す。
@@ -252,6 +263,52 @@ func innerLines(proj []float64, origin, span float64) int {
 		}
 	}
 	return n
+}
+
+// continueAlign は「外枠の外にも格子線が続いている」と認める整合度の下限。
+// `MinBoardConfidence` に当たる値（`gridAlignFull` の半分）と同じ。
+//
+// 実測（2026-12-27。どちらの帯でも 8 本がそろった辺の、弱いほうの帯の整合度の最大）: 正例 254 局面は -0.12、描いた盤 380 枚は 0.04。
+const continueAlign = gridAlignFull / 2
+
+// gridContinues は、どれか 1 辺で、格子線が外枠の 1 マス先と 2 マス先の両方に続いているかを返す。
+// 続いていれば、もっと大きい格子（碁盤・方眼・表）の一部を切り取っている。
+//
+// **1 マス先だけでは落とさない。** 段・筋の番号のマスまで罫線で囲んだ盤があり得るのと、1マス滑った窓が
+// ちょうどこの形になるため（滑りを戻すのは `unslipRegion` の仕事）。画像の外で測れない辺は数えない。
+func gridContinues(img image.Image, br *region.BoardRegion) bool {
+	b := br.Bounds
+	cw, ch := float64(b.Dx())/9, float64(b.Dy())/9
+	lines := func(proj []float64, origin, span float64) bool {
+		a, _ := axisAlignmentOn(proj, origin, span)
+		return a >= continueAlign && innerLines(proj, origin, span) == 8
+	}
+	// 外枠から k マス離れた 1 マスの帯。両端 2 割は、帯と平行な線を避けて外す
+	const lo, hi = 0.2, 0.8
+	px := func(edge int, dir, k, span float64) (int, int) {
+		p, q := int(math.Round(float64(edge)+dir*(k+lo)*span)), int(math.Round(float64(edge)+dir*(k+hi)*span))
+		return minInt(p, q), maxInt(p, q)
+	}
+	side := func(edge int, dir float64, k int) bool { // 左右の辺の外に、横線が続いているか
+		x0, x1 := px(edge, dir, float64(k), cw)
+		r := image.Rect(x0, b.Min.Y, x1, b.Max.Y).Intersect(img.Bounds())
+		if float64(r.Dx()) < 0.4*cw {
+			return false
+		}
+		row, _ := lineProjectionsAxes(imaging.BlurredGray(img, r), true, false)
+		return lines(row, float64(b.Min.Y-r.Min.Y), ch)
+	}
+	end := func(edge int, dir float64, k int) bool { // 上下の辺の外に、縦線が続いているか
+		y0, y1 := px(edge, dir, float64(k), ch)
+		r := image.Rect(b.Min.X, y0, b.Max.X, y1).Intersect(img.Bounds())
+		if float64(r.Dy()) < 0.4*ch {
+			return false
+		}
+		_, col := lineProjectionsAxes(imaging.BlurredGray(img, r), false, true)
+		return lines(col, float64(b.Min.X-r.Min.X), cw)
+	}
+	return side(b.Min.X, -1, 0) && side(b.Min.X, -1, 1) || side(b.Max.X, 1, 0) && side(b.Max.X, 1, 1) ||
+		end(b.Min.Y, -1, 0) && end(b.Min.Y, -1, 1) || end(b.Max.Y, 1, 0) && end(b.Max.Y, 1, 1)
 }
 
 // lineProjections は「その行/列にどれだけ線が通っているか」の投影を返す。

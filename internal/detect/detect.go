@@ -56,7 +56,7 @@ func DetectBoardWith(img image.Image, j *StripJudge) *region.BoardRegion {
 	edges := imaging.Sobel(blurred)
 
 	whole := detectBoardIn(edges, img.Bounds())
-	wholeConf := ValidateBoard(img, whole)
+	wholeConf := boardConfidence(img, whole)
 	if wholeConf >= segSkipConfidence {
 		return finishRegion(img, whole, j)
 	}
@@ -325,7 +325,7 @@ func snapToOuterFrame(img image.Image, br *region.BoardRegion) *region.BoardRegi
 	}
 	// 乗り換えるのは信頼度を下げないときだけ（滑りを直すなら普通は上がる。
 	// 実測 `2d7bfedf` は 0.90 → 0.96）
-	if ValidateBoard(img, best) < ValidateBoard(img, br) {
+	if boardConfidence(img, best) < boardConfidence(img, br) {
 		return br
 	}
 	return best
@@ -390,7 +390,7 @@ func unslipRegion(img image.Image, br *region.BoardRegion) *region.BoardRegion {
 		return br
 	}
 	cand := region.BoardRegionFromRect(r.Min.X, r.Min.Y, r.Max.X, r.Max.Y)
-	if ValidateBoard(img, cand) >= ValidateBoard(img, br) {
+	if boardConfidence(img, cand) >= boardConfidence(img, br) {
 		return cand
 	}
 	// 遮られたマス（頭・手）を外せば負けないなら戻す
@@ -449,7 +449,7 @@ func occludedConfidence(img image.Image, br *region.BoardRegion) (float64, *regi
 // `lineProjections` を 1 回足すだけで済む。
 // **整合度が上がらなければ元の領域を返す**（縦横比が崩れる場合も同様）。
 func refineRegion(img image.Image, br *region.BoardRegion) (*region.BoardRegion, float64) {
-	base := ValidateBoard(img, br)
+	base := boardConfidence(img, br)
 
 	// 探索の余地として上下左右に半マス広げた範囲で投影を取る
 	padX := br.Bounds.Dx() / 18
@@ -474,7 +474,7 @@ func refineRegion(img image.Image, br *region.BoardRegion) (*region.BoardRegion,
 	if !plausibleAspect(refined) {
 		return br, base
 	}
-	if conf := ValidateBoard(img, refined); conf > base {
+	if conf := boardConfidence(img, refined); conf > base {
 		return refined, conf
 	}
 	return br, base

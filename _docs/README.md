@@ -13,6 +13,7 @@
 | 盤領域の絞り込み（`segment.go`） | [`detect.md`](detect.md) |
 | 盤面検出の検証（`validate.go`） | [`detect.md`](detect.md) |
 | 「半分の周期」で 1.00 が出る当たり方 | [`detect.md`](detect.md) |
+| もっと大きい格子の一部（`gridContinues`） | [`detect.md`](detect.md) |
 | 見えないマス（`visible.go` / `CellDebug.Hidden`） | [`detect.md`](detect.md) |
 | 頭が上辺を覆うと検出が 1 段ずれる（`unslipRegion` / `occludedConfidence`） | [`detect.md`](detect.md) |
 | 駒分類（`classify.go`） | [`classify.md`](classify.md) |

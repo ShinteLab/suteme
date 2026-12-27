@@ -170,3 +170,51 @@ func colProjOf(img image.Image, br *region.BoardRegion) []float64 {
 	_, col := lineProjections(imaging.BoxBlur(imaging.RGBAGray(img, br.Bounds), 2))
 	return col
 }
+
+// makeGridImage は、盤（マス 40px。左上は (120,120)）の左右上下に、それぞれ out マスぶん線を延ばした格子を描く。
+func makeGridImage(left, right, top, bottom int) (*image.Gray, *region.BoardRegion) {
+	const cell, org, size = 40, 120, 9*40 + 2*120
+	img := image.NewGray(image.Rect(0, 0, size, size))
+	for i := range img.Pix {
+		img.Pix[i] = 200
+	}
+	x0, x1 := org-left*cell, org+(9+right)*cell
+	y0, y1 := org-top*cell, org+(9+bottom)*cell
+	for y := y0; y <= y1; y++ {
+		for x := x0; x <= x1; x++ {
+			if (x-x0)%cell < 2 || (y-y0)%cell < 2 {
+				if x < size && y < size {
+					img.SetGray(x, y, color.Gray{Y: 40})
+				}
+			}
+		}
+	}
+	return img, region.BoardRegionFromRect(org, org, org+9*cell, org+9*cell)
+}
+
+// 碁盤・方眼・表のように、もっと大きい格子の一部を盤面として採用してはいけない（`gridContinues`）。
+// **1 マス先までなら落とさない**（番号のマスまで罫線で囲んだ盤・1マス滑った窓）。
+func TestValidateBoardRejectsPartOfLargerGrid(t *testing.T) {
+	for _, tc := range []struct {
+		name                     string
+		left, right, top, bottom int
+		want                     bool // 盤として認める
+	}{
+		{"盤だけ", 0, 0, 0, 0, true},
+		{"番号のマスまで囲んだ盤", 0, 1, 1, 0, true},
+		{"四方に 1 マス", 1, 1, 1, 1, true},
+		{"左に 2 マス続く", 2, 0, 0, 0, false},
+		{"右に 2 マス続く", 0, 2, 0, 0, false},
+		{"上に 2 マス続く", 0, 0, 2, 0, false},
+		{"下に 2 マス続く", 0, 0, 0, 2, false},
+		{"四方に続く", 3, 3, 3, 3, false},
+	} {
+		img, br := makeGridImage(tc.left, tc.right, tc.top, tc.bottom)
+		if c := ValidateBoard(img, br); (c >= MinBoardConfidence) != tc.want {
+			t.Errorf("%s: 信頼度 %.2f（盤として認める = %v のはず）", tc.name, c, tc.want)
+		}
+		if c := boardConfidence(img, br); c < MinBoardConfidence {
+			t.Errorf("%s: 内側だけの信頼度が %.2f しか無い（この絵では確かめられない）", tc.name, c)
+		}
+	}
+}

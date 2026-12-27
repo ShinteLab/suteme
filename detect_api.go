@@ -49,7 +49,7 @@ func StripJudgeFrom(r io.Reader, name string) (*StripJudge, error) {
 }
 
 // ValidateBoard は検出した盤面が妥当かチェックする。
-// 戻り値は 0.0-1.0 の信頼度で、次の 2 つの積。
+// 戻り値は 0.0-1.0 の信頼度。格子が外枠の先まで続いているもの（碁盤・方眼・表の一部）は 0。
 func ValidateBoard(img image.Image, br *BoardRegion) float64 {
 	return detect.ValidateBoard(img, br)
 }
