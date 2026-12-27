@@ -51,6 +51,7 @@ type config struct {
 	fontsDir string
 	outDir   string
 	n        int
+	text     int // 文字だけの盤の数（n とは別に足す）
 	seed     uint64
 	style    string
 	workers  int // 0 なら GOMAXPROCS
@@ -61,6 +62,7 @@ func main() {
 	flag.StringVar(&c.fontsDir, "fonts", "", "OFL フォント(.ttf)のディレクトリ")
 	flag.StringVar(&c.outDir, "out", "", "出力先（<out>/data に書き出す）")
 	flag.IntVar(&c.n, "n", 400, "生成する盤の数")
+	flag.IntVar(&c.text, "text", 0, "駒の形を描かない、文字だけの盤を足す数（-n の盤の絵は変わらない）")
 	flag.Uint64Var(&c.seed, "seed", 1, "乱数の種")
 	flag.StringVar(&c.style, "style", "mix", "real | cg | mix")
 	flag.Parse()
@@ -70,7 +72,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "suteme-synth:", err)
 		os.Exit(1)
 	}
-	fmt.Printf("%d 枚を %s に生成しました（%.1f 秒）\n", c.n, filepath.Join(c.outDir, "data"), time.Since(start).Seconds())
+	fmt.Printf("%d 枚を %s に生成しました（%.1f 秒）\n", c.n+c.text, filepath.Join(c.outDir, "data"), time.Since(start).Seconds())
 }
 
 // boardRand は seed と通し番号だけから決まる乱数を返す（並列度に依存しない）。
@@ -87,7 +89,7 @@ func generate(lib *fontLib, seed uint64, index int, style string) (*image.RGBA, 
 	r := boardRand(seed, index)
 	real := style == "real" || (style == "mix" && r.Float64() < 0.65)
 	pos := randomPosition(r)
-	img, bounds := render(r, boardRand(seed^labelSeed, index), lib, pos, real)
+	img, bounds := render(r, boardRand(seed^labelSeed, index), lib, pos, real, false)
 	return img, historyEntry{
 		ID:          fmt.Sprintf("synth-%05d", index+1),
 		CreatedAt:   createdAt,
@@ -96,6 +98,21 @@ func generate(lib *fontLib, seed uint64, index int, style string) (*image.RGBA, 
 		Source:      sourceSynth,
 		Verified:    true,
 	}, pos
+}
+
+// generateText は文字だけの盤（text.go）を 1 枚作る。
+func generateText(lib *fontLib, seed uint64, index int) (*image.RGBA, historyEntry) {
+	r := boardRand(seed^textSeed, index)
+	pos := randomPosition(r)
+	img, bounds := render(r, boardRand(seed^textSeed^labelSeed, index), lib, pos, false, true)
+	return img, historyEntry{
+		ID:          fmt.Sprintf("synth-text-%05d", index+1),
+		CreatedAt:   createdAt,
+		SFEN:        pos.sfen(),
+		BoardBounds: &bounds,
+		Source:      sourceSynth,
+		Verified:    true,
+	}
 }
 
 // checkExisting は、合成以外のエントリを持つ history.json を上書きしないための確認。
@@ -129,6 +146,9 @@ func run(c config) error {
 	if c.n <= 0 {
 		return errors.New("-n は 1 以上にしてください")
 	}
+	if c.text < 0 {
+		return errors.New("-text は 0 以上にしてください")
+	}
 	switch c.style {
 	case "real", "cg", "mix":
 	default:
@@ -152,22 +172,29 @@ func run(c config) error {
 	if workers <= 0 {
 		workers = runtime.GOMAXPROCS(0)
 	}
-	entries := make([]historyEntry, c.n)
-	errs := make([]error, c.n)
+	total := c.n + c.text
+	entries := make([]historyEntry, total)
+	errs := make([]error, total)
 	jobs := make(chan int)
 	var wg sync.WaitGroup
-	for range min(workers, c.n) {
+	for range min(workers, total) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for i := range jobs {
-				img, e, _ := generate(lib, c.seed, i, c.style)
+				var img *image.RGBA
+				var e historyEntry
+				if i < c.n {
+					img, e, _ = generate(lib, c.seed, i, c.style)
+				} else {
+					img, e = generateText(lib, c.seed, i-c.n)
+				}
 				entries[i] = e
 				errs[i] = writePNG(filepath.Join(dataDir, e.ID+".png"), img)
 			}
 		}()
 	}
-	for i := range c.n {
+	for i := range total {
 		jobs <- i
 	}
 	close(jobs)

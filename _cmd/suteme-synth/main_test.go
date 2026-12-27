@@ -145,3 +145,42 @@ func TestPositions(t *testing.T) {
 		t.Errorf("駒種 %d", len(seen))
 	}
 }
+
+// 文字だけの盤を足しても、ほかの盤の絵は変わらない（足す枚数を変えて比べられるように）。
+func TestTextBoards(t *testing.T) {
+	fonts := fontsDir(t)
+	a, b := t.TempDir(), t.TempDir()
+	const n, text = 5, 4
+	base := config{fontsDir: fonts, outDir: a, n: n, seed: 7, style: "mix"}
+	more := base
+	more.outDir, more.text = b, text
+	for _, c := range []config{base, more} {
+		if err := run(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files, err := filepath.Glob(filepath.Join(a, "data", "*.png"))
+	if err != nil || len(files) != n {
+		t.Fatalf("画像 %d 枚: %v", len(files), err)
+	}
+	for _, f := range files {
+		x, _ := os.ReadFile(f)
+		y, _ := os.ReadFile(filepath.Join(b, "data", filepath.Base(f)))
+		if !bytes.Equal(x, y) {
+			t.Errorf("%s が変わった", filepath.Base(f))
+		}
+	}
+	if texts, _ := filepath.Glob(filepath.Join(b, "data", "synth-text-*.png")); len(texts) != text {
+		t.Errorf("文字だけの盤 %d 枚", len(texts))
+	}
+}
+
+// 文字だけの盤の字は、どの駒種にもある。
+func TestTextLabel(t *testing.T) {
+	r := boardRand(1, 0)
+	for _, k := range classes {
+		if textLabel(r, &pieceStyle{}, piece{kind: k}) == 0 {
+			t.Errorf("駒種 %d の字が無い", k)
+		}
+	}
+}
