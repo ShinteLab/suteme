@@ -8,18 +8,12 @@
 //	go run ./_cmd/build.go versionup minor   minor を上げる（major・1.2.3 も。patch は引数なしと同じ）
 //	go run ./_cmd/build.go check             リリースしてよい状態か（go.mod に replace が無い・go build ./... が通る）
 //	go run ./_cmd/build.go deploy            リリース: check -> versionup -> v+版のタグ（minor・major・1.2.3 も。push しない）
-//	go run ./_cmd/build.go install           学習ツールをビルドして手元のフォルダに入れる（-dest で入れる先を変える）
+//	go run ./_cmd/build.go install           学習ツールを go install する
 //	go run ./_cmd/build.go dist              学習ツールの配る zip を _dist/ に作る
 //	go run ./_cmd/build.go starter           入門用モデルを盤を描くところから作り、配る zip を _dist/ に作る（版は suteme と別）
 //
-// 手元だけの値（install の入れる先）は _cmd/local.env に KEY=VALUE で書く（git に入れない。worktree では本体のものも読む）。
-//
-//	DEPLOY_DEST=D:/Program Files/suteme      install の入れる先
-//
 // ひな形（templates/build.go）との違い。suteme はライブラリで、Wails のアプリもビルド情報のファイルも無い:
-//   - 版は versionFile の 1 行だけで、ほかのファイルへ写さない。sync・audit・ldflags は無い
-//   - install は worktree でも動く（npm を使わないので、node_modules を壊す心配が無い）。
-//     止めるのは入れる先の exe を使っているものだけ（名前では止めない。別の場所から動かしているサーバを巻き込まない）
+//   - 版は versionFile の 1 行だけで、ほかのファイルへ写さない。sync・audit・ldflags は無い。install は go install を呼ぶだけ
 //   - deploy はビルドしたものをどこにもコピーしない。使う側はタグの版を go get する
 //   - dist が作るのは学習ツール（_cmd/suteme-training）の zip。入門用モデルの zip は starter（下の「starter」）
 //   - check は go.mod と go build を見る。deploy は版を書き換える前に check を通す（失敗しても何も残らない）
@@ -34,7 +28,6 @@ package main
 
 import (
 	"archive/zip"
-	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
@@ -75,7 +68,7 @@ commands:
   versionup [minor|major|X.Y.Z]   bump the version and commit (no argument: patch +1 if released; no tag)
   check                           check that go.mod has no replace and go build ./... passes
   deploy [minor|major|X.Y.Z]      check -> versionup -> tag v+version (does not push)
-  install [-dest dir]             build suteme-training and copy it to DEPLOY_DEST in _cmd/local.env (or -dest)
+  install                         go install suteme-training
   dist                            make the release zip of suteme-training in _dist/
   starter [-fonts dir]            draw the boards, make the starter model and its release zip in _dist/ (own version)
 `
@@ -350,118 +343,12 @@ func cmdDeploy(args []string) error {
 // ---------------------------------------------------------------------------
 // install
 
-// cmdInstall は学習ツールをビルドして手元のフォルダに入れる。版は上げない（リリースの間のものは、画面の版に付くコミットで分かる）。
-// 入れるのは exe だけで、フォルダにあるほかのものには触らない
+// cmdInstall は学習ツールを go install する
 func cmdInstall(args []string) error {
-	fl := flag.NewFlagSet("install", flag.ExitOnError)
-	dest := fl.String("dest", "", "destination directory (overrides DEPLOY_DEST in _cmd/local.env)")
-	if err := parseArgs(fl, args, 0); err != nil {
+	if err := parseArgs(flag.NewFlagSet("install", flag.ExitOnError), args, 0); err != nil {
 		return err
 	}
-	// ビルドしてから「入れる先が無い」と言わないよう、先に決める
-	dir, err := installDest(*dest)
-	if err != nil {
-		return err
-	}
-	tmp, err := os.MkdirTemp("", "suteme-install-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(tmp)
-	exe, err := buildTool(tmp)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return err
-	}
-	to := filepath.Join(dir, filepath.Base(exe))
-	if err := replaceExe(exe, to); err != nil {
-		return err
-	}
-	fmt.Println("install:", to)
-	return nil
-}
-
-// installDest は入れる先（絶対パス）を決める。-dest > _cmd/local.env の DEPLOY_DEST
-func installDest(dest string) (string, error) {
-	if dest == "" {
-		env, err := localEnv()
-		if err != nil {
-			return "", err
-		}
-		dest = env["DEPLOY_DEST"]
-	}
-	if dest == "" {
-		return "", errors.New("no destination. Write DEPLOY_DEST=<dir> in _cmd/local.env or pass -dest")
-	}
-	return filepath.Abs(dest)
-}
-
-// localEnv は _cmd/local.env を読む。無ければ本体のチェックアウトのもの（worktree のとき）。どちらも無ければ空
-func localEnv() (map[string]string, error) {
-	out, err := exec.Command("git", "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
-	if err != nil {
-		return nil, fmt.Errorf("git rev-parse --git-common-dir: %w", err)
-	}
-	env := map[string]string{}
-	for _, root := range []string{".", filepath.Dir(strings.TrimSpace(string(out)))} {
-		f, err := os.Open(filepath.Join(root, "_cmd", "local.env"))
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		} else if err != nil {
-			return nil, err
-		}
-		defer f.Close()
-		sc := bufio.NewScanner(f)
-		for sc.Scan() {
-			line := strings.TrimSpace(sc.Text())
-			if k, v, ok := strings.Cut(line, "="); ok && !strings.HasPrefix(line, "#") {
-				env[strings.TrimSpace(k)] = strings.Trim(strings.TrimSpace(v), `"'`)
-			}
-		}
-		return env, sc.Err()
-	}
-	return env, nil
-}
-
-// replaceExe は src を to に置く。隣に書いてから名前を変えるので、途中で失敗しても前の exe が残る。
-//
-// Windows では動いている exe を置き換えられないので、そのときだけ to を使っているものを止めてからやり直す
-func replaceExe(src, to string) error {
-	b, err := os.ReadFile(src)
-	if err != nil {
-		return err
-	}
-	tmp := to + ".new"
-	defer os.Remove(tmp) // 置き換えられたあとは無い
-	if err := os.WriteFile(tmp, b, 0755); err != nil {
-		return err
-	}
-	if err = os.Rename(tmp, to); err == nil || runtime.GOOS != "windows" {
-		return err
-	}
-	stopExe(to)
-	// 止めたあと、ファイルが離されるまで少しかかることがある
-	for range 10 {
-		if err = os.Rename(tmp, to); err == nil {
-			return nil
-		}
-		time.Sleep(300 * time.Millisecond)
-	}
-	return fmt.Errorf("cannot replace %s. If it is running as a service or as another user, stop it first: %w", to, err)
-}
-
-// stopExe は path の exe で動いているものを止める（Windows）。
-// ほかのユーザーやサービスが動かしているものは、場所が見えず止める権限も無いので、ここでは何もしない（replaceExe がエラーにする）
-func stopExe(path string) {
-	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command",
-		`Get-Process | Where-Object { $_.Path -eq $env:SUTEME_STOP_EXE } | ForEach-Object { Stop-Process -Id $_.Id -Force; "stop: $($_.Name) (pid $($_.Id))" }`)
-	cmd.Env = append(os.Environ(), "SUTEME_STOP_EXE="+path)
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	if err := cmd.Run(); err != nil {
-		fmt.Fprintln(os.Stderr, "stop:", err)
-	}
+	return run("go", "install", toolPkg)
 }
 
 // ---------------------------------------------------------------------------
@@ -526,7 +413,7 @@ func distVersion() (string, error) {
 
 const toolName, toolPkg = "suteme-training", "./_cmd/suteme-training"
 
-// buildTool は学習ツールの exe を dir に作り、その場所を返す。
+// buildTool は配る学習ツールの exe を dir に作り、その場所を返す。
 //
 // ⚠️ **手元のフォルダの名前や設定を exe に残さない。** -trimpath を付けないとソースの場所が、cgo を切らないと
 // 環境変数の CGO_LDFLAGS などが、-tags を空で渡さないと GOFLAGS（`go env -w` で書いたものも）のタグが、

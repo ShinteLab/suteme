@@ -21,7 +21,7 @@
 | [`internal/classify/AGENTS.md`](internal/classify/AGENTS.md) | 空/先手/後手の分類器（画像処理だけ）|
 | [`internal/recognize/AGENTS.md`](internal/recognize/AGENTS.md) | 駒種の認識・向きの回転照合・入力ベクトル・学習データの形式 |
 | [`training/AGENTS.md`](training/AGENTS.md) | 学習・学習用サーバと画面・評価・配布用の書き出し |
-| [`_docs/release.md`](_docs/release.md) | **版上げ・リリースの手順、手元への入れ方、配る zip の作り方**（`_cmd/build.go`）|
+| [`_docs/release.md`](_docs/release.md) | **版上げ・リリースの手順、配る zip の作り方**（`_cmd/build.go`）|
 | [`TODO.md`](TODO.md) | 未解決の課題（すべてここ）|
 
 ### 資料（`_docs/`）
