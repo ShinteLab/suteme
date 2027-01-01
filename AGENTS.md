@@ -40,7 +40,7 @@
 | [`_docs/library-api.md`](_docs/library-api.md) | パッケージの分け方・先後の規約・公開 API・認識オプション・認識過程の観測 | `suteme.go` `option.go` `result.go` `debug.go` `komadai.go` `*_api.go` |
 | [`_docs/training-server.md`](_docs/training-server.md) | 学習用サーバの起動・API・画面・履歴・外部からの登録・評価・データの置き場所 | `training/` の残り・`training/static/index.html` |
 | [`_docs/data-collection.md`](_docs/data-collection.md) | 対応する画像の種類・学習データの集め方 | 何を集めるか・何で測るかを決めるとき |
-| [`_docs/look-holdout.md`](_docs/look-holdout.md) | 見た目ホールドアウトの束ね方を確かめた記録 | `training/lookgroup.go` |
+| [`_docs/look-holdout.md`](_docs/look-holdout.md) | 見た目ホールドアウトの束ね方を確かめた記録・見た目を何種類集めるか（止めどき）の測定 | `training/lookgroup.go` |
 | [`_docs/history.md`](_docs/history.md) | 直した課題の記録・試して駄目だったもの | 課題に手を付ける前（`TODO.md` と両方）|
 
 **資料の中の「〜」の節という参照は、[`_docs/README.md`](_docs/README.md) の「節の索引」でファイルを引く。**
@@ -94,7 +94,7 @@ $env:SUTEME_SLOW=1; go test -timeout 6h ./...   # 計測まで全部
 |---|---|
 | `-short` | 重い leave-one-out（`TestShiftRobustness` / `TestUnslipHoldout`）を外す |
 | 既定 | **t.Error を持つテストは全部走る。** 落ちうるものを外さない |
-| `SUTEME_SLOW=1` | `t.Error` を 1 つも持たない計測（`TestKNNHoldout` / `TestKNNCellHoldout` / `TestLearningCurve` / `TestSameSourceEffect` / `TestEvaluateSavedBoards` / `TestSourceCoverage` / `TestVarietyVsThickness` / `TestLookHoldout` / `TestPieceClassHoldout`）と、判定に使っていない数字（`TestShiftRobustness` の +2/+4px と局面ホールドアウト）|
+| `SUTEME_SLOW=1` | `t.Error` を 1 つも持たない計測（`TestKNNHoldout` / `TestKNNCellHoldout` / `TestLearningCurve` / `TestSameSourceEffect` / `TestEvaluateSavedBoards` / `TestSourceCoverage` / `TestVarietyVsThickness` / `TestLookCurve` / `TestNNHoldout` / `TestLookHoldout` / `TestPieceClassHoldout`）と、判定に使っていない数字（`TestShiftRobustness` の +2/+4px と局面ホールドアウト）|
 
 **`SUTEME_SLOW` はファイルを書き換えるものには効かない。**
 `SUTEME_REBUILD`（学習データの作り直し）と CSV を吐くダンプ系

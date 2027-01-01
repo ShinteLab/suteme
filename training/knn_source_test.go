@@ -1,179 +1,103 @@
 package training
 
 import (
-	"fmt"
-	"image"
-	_ "image/png"
 	"math/rand"
-	"os"
-	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 	"testing"
-
-	"github.com/ShinteLab/suteme/internal/recognize"
-	"github.com/ShinteLab/suteme/internal/region"
 )
 
-// TestSameSourceEffect は「同じ出所（同じゲーム画面・同じ中継）の局面が
-// 学習データにあると何が変わるか」を測る。
+// TestSameSourceEffect は「同じ見た目（同じゲーム画面・同じ中継）の局面が
+// 学習データにあると何が変わるか」を測る。合否判定なし。
 //
-// **同じ出所 1 枚が他所 15 枚より効く**というのが実測の結論で、
-// データ収集の方針（種類を増やすより出所ごとに 3〜5 枚）はこの数字に基づく。
-// 合否判定はせず数字を出すだけ:
-// `go test -run TestSameSourceEffect -v ./training`
+//	$env:SUTEME_SLOW=1; go test -run TestSameSourceEffect -timeout 3h -v ./training
 //
-// 出所は画像サイズで代用する（同じ画面をキャプチャすれば一致する）。
-// 最も枚数の多いサイズをグループとみなすので、data/ に同一出所が
-// 複数入っていなければ意味のある数字にならない。
+// 対象は、人が同じ名前を付けた局面が 5 枚以上ある見た目（名前ごとに出す）。
+// 「他所」は対象と**束が違う**局面だけ。名前が違うだけだと、同じ画面の別の対局や
+// 名前の無い同じ画面が他所に混ざる。
 func TestSameSourceEffect(t *testing.T) {
 	requireSlow(t)
-	if !chdirToData(t) {
-		t.Skip("no data")
-	}
-	h := loadHistory()
-	type bd struct {
-		id   string
-		img  image.Image
-		br   *region.BoardRegion
-		bc   uint8
-		want *[9][9]string
-		size string
-	}
-	byEntry := map[string][]recognize.TrainingSample{}
-	boards := []bd{}
-	for _, e := range h.Entries {
-		s, err := samplesFromHistory(e)
-		if err != nil || e.BoardBounds == nil {
-			continue
-		}
-		f, err := os.Open(filepath.Join(dataDir, e.ID+".png"))
-		if err != nil {
-			continue
-		}
-		img, _, err := image.Decode(f)
-		f.Close()
-		if err != nil {
-			continue
-		}
-		w, err := wantGrid(e.SFEN)
-		if err != nil {
-			continue
-		}
-		byEntry[e.ID] = s
-		b := e.BoardBounds
-		br := region.BoardRegionFromRect(b.X1, b.Y1, b.X2, b.Y2)
-		boards = append(boards, bd{e.ID, img, br, region.BoardColor(img, br), w,
-			fmt.Sprintf("%dx%d", img.Bounds().Dx(), img.Bounds().Dy())})
-	}
-	// 同じ出所のグループは人が付けた見た目の名前で束ねる（名前の無い局面は数えない）。
-	// **画像サイズで代用してはいけない** —— 撮るたびにサイズが変わるので同じ出所が割れる
-	look := map[string]string{}
-	cnt := map[string]int{}
-	for _, e := range h.Entries {
-		if name := strings.TrimSpace(e.Look); name != "" {
-			look[e.ID] = name
-			cnt[name]++
+	bs := loadMeasureBoards(t)
+	const reps = 3
+	byName := map[string][]*measureBoard{}
+	for _, b := range bs {
+		if n := strings.TrimSpace(b.name); n != "" {
+			byName[n] = append(byName[n], b)
 		}
 	}
-	for i := range boards {
-		boards[i].size = look[boards[i].id]
-	}
-	group := ""
-	for s, n := range cnt {
-		if n > cnt[group] {
-			group = s
+	var names []string
+	for n, g := range byName {
+		if len(g) >= 5 {
+			names = append(names, n)
 		}
 	}
-	t.Logf("同じ見た目とみなすグループ: %s (%d 枚)", group, cnt[group])
+	sort.Slice(names, func(i, j int) bool {
+		if len(byName[names[i]]) != len(byName[names[j]]) {
+			return len(byName[names[i]]) > len(byName[names[j]])
+		}
+		return names[i] < names[j]
+	})
 
-	eval := func(target bd, train []recognize.TrainingSample) (int, int) {
-		kn := recognize.NewKNN(MergeSamples(train))
-		if kn == nil {
-			return 0, 0
+	sizes := []int{1, 2, 3, 4, 5, 8, 11}
+	sumSame, sumOther := map[int]*EvalMetrics{}, map[int]*EvalMetrics{}
+	for _, n := range sizes {
+		sumSame[n], sumOther[n] = &EvalMetrics{}, &EvalMetrics{}
+	}
+	var sumAll EvalMetrics
+	for _, name := range names {
+		group := byName[name]
+		same, other := map[int]*EvalMetrics{}, map[int]*EvalMetrics{}
+		for _, n := range sizes {
+			same[n], other[n] = &EvalMetrics{}, &EvalMetrics{}
 		}
-		ok, all := 0, 0
-		for r := 0; r < 9; r++ {
-			for c := 0; c < 9; c++ {
-				cell := target.br.ExtractCell(target.img, r, c)
-				if cell == nil || target.want[r][c] == recognize.EmptyLabel {
-					continue
-				}
-				all++
-				if predictCell(cell, target.bc, kn) == target.want[r][c] {
-					ok++
+		var all EvalMetrics
+		var mu sync.Mutex
+		parallelIndex(len(group), evalWorkers(), func(i int) {
+			target := group[i]
+			rnd := rand.New(rand.NewSource(int64(i)))
+			sibs := append(append([]*measureBoard{}, group[:i]...), group[i+1:]...)
+			var others []*measureBoard
+			for _, b := range bs {
+				if b.group != target.group {
+					others = append(others, b)
 				}
 			}
-		}
-		return ok, all
-	}
-
-	rnd := rand.New(rand.NewSource(3))
-	var sibOK, sibAll, othOK, othAll, allOK, allAll int
-	for _, target := range boards {
-		if target.size != group {
-			continue
-		}
-		var sibs, others []string
-		for _, b := range boards {
-			if b.id == target.id {
+			add := func(to *EvalMetrics, train []*measureBoard) {
+				m := target.read(knnOf(train))
+				mu.Lock()
+				to.add(m)
+				mu.Unlock()
+			}
+			for range reps {
+				rnd.Shuffle(len(sibs), func(a, b int) { sibs[a], sibs[b] = sibs[b], sibs[a] })
+				rnd.Shuffle(len(others), func(a, b int) { others[a], others[b] = others[b], others[a] })
+				for _, n := range sizes {
+					if n <= len(sibs) {
+						add(same[n], sibs[:n])
+						add(other[n], others[:n])
+					}
+				}
+			}
+			add(&all, others)
+		})
+		t.Logf("=== %s（%d 枚）===", name, len(group))
+		for _, n := range sizes {
+			if same[n].Boards == 0 {
 				continue
 			}
-			if b.size == group {
-				sibs = append(sibs, b.id)
-			} else {
-				others = append(others, b.id)
-			}
+			t.Logf("%2d 枚: 同じ見た目 駒種 %s  他所 駒種 %s", n,
+				percent(same[n].PieceOK, same[n].PieceCells), percent(other[n].PieceOK, other[n].PieceCells))
+			sumSame[n].add(*same[n])
+			sumOther[n].add(*other[n])
 		}
-		gather := func(ids []string) []recognize.TrainingSample {
-			var s []recognize.TrainingSample
-			for _, id := range ids {
-				s = append(s, byEntry[id]...)
-			}
-			return s
-		}
-		// (a) 同じ出所だけ（6枚）
-		o, n := eval(target, gather(sibs))
-		sibOK, sibAll = sibOK+o, sibAll+n
-		// (b) 他所だけ 6枚（5回平均）
-		for rep := 0; rep < 3; rep++ {
-			rnd.Shuffle(len(others), func(i, j int) { others[i], others[j] = others[j], others[i] })
-			o, n = eval(target, gather(others[:len(sibs)]))
-			othOK, othAll = othOK+o, othAll+n
-		}
-		// (c) 他所 全部（15枚）
-		o, n = eval(target, gather(others))
-		allOK, allAll = allOK+o, allAll+n
+		t.Logf("他所 全部: 駒種 %s", percent(all.PieceOK, all.PieceCells))
+		sumAll.add(all)
 	}
-	fmt.Printf("同じ出所 %d 枚だけで学習   : 駒種 %.1f%% (%d/%d)\n", cnt[group]-1, 100*float64(sibOK)/float64(sibAll), sibOK, sibAll)
-	fmt.Printf("他所 %d 枚だけで学習       : 駒種 %.1f%% (%d/%d)\n", cnt[group]-1, 100*float64(othOK)/float64(othAll), othOK, othAll)
-	fmt.Printf("他所 全部(%d枚)で学習      : 駒種 %.1f%% (%d/%d)\n", len(boards)-cnt[group], 100*float64(allOK)/float64(allAll), allOK, allAll)
-
-	fmt.Println()
-	for n := 1; n <= cnt[group]-1; n++ {
-		var ok, all int
-		for _, target := range boards {
-			if target.size != group {
-				continue
-			}
-			var sibs []string
-			for _, b := range boards {
-				if b.id != target.id && b.size == group {
-					sibs = append(sibs, b.id)
-				}
-			}
-			for rep := 0; rep < 3; rep++ {
-				rnd.Shuffle(len(sibs), func(i, j int) { sibs[i], sibs[j] = sibs[j], sibs[i] })
-				var s []recognize.TrainingSample
-				for _, id := range sibs[:n] {
-					s = append(s, byEntry[id]...)
-				}
-				o, m := eval(target, s)
-				ok, all = ok+o, all+m
-				if n == len(sibs) {
-					break
-				}
-			}
-		}
-		fmt.Printf("同じ出所 %d 枚だけ: 駒種 %.1f%%\n", n, 100*float64(ok)/float64(all))
+	t.Logf("=== %d 通りの合計（枚数が多い行は、枚数の足りる見た目だけ）===", len(names))
+	for _, n := range sizes {
+		t.Logf("%2d 枚: 同じ見た目 %s", n, metricsLine(*sumSame[n]))
+		t.Logf("       他所       %s", metricsLine(*sumOther[n]))
 	}
+	t.Logf("他所 全部: %s", metricsLine(sumAll))
 }
