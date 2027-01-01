@@ -50,7 +50,10 @@ go vet ./...
 | `TestClassifyAccuracy` | 空/先手/後手 の分類精度 |
 | `training.TestKNNHoldout` | 局面ホールドアウトでの認識精度 |
 | `training.TestLearningCurve` | 学習局面数と精度の関係 |
-| `training.TestSameSourceEffect` | 同じ出所を厚くしたときの効き |
+| `training.TestSameSourceEffect` | 同じ見た目を厚くしたときの効き |
+| `training.TestVarietyVsThickness` | 同じ枚数を種類と厚みにどう割るか |
+| `training.TestLookCurve` | 見た目の種類を増やしたときの、初めて見る盤の成績 |
+| `training.TestNNHoldout` | NN（`training.Train`）の成績 |
 
 `_cmd` 配下はアンダースコア始まりなので `go build ./...` の対象外。
 学習サーバは `go run ./_cmd/suteme-training/` で起動する。
