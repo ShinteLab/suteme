@@ -35,6 +35,7 @@ func TestNNHoldout(t *testing.T) {
 		kn     *recognize.KNN
 		orient *recognize.KNN
 		n      int
+		self   int // 学習に使ったサンプルのうち読めた数
 	}
 	parts := map[int]*part{}
 	var keys []int
@@ -63,8 +64,18 @@ func TestNNHoldout(t *testing.T) {
 		p.n = len(s)
 		p.kn = recognize.NewKNN(s)
 		p.nn = Train(&recognize.TrainingData{Samples: s})
+		for _, x := range s {
+			if best(p.nn.NN.Update(recognize.InputFloats(x.Input))) == x.Label {
+				p.self++
+			}
+		}
 	})
 	t.Logf("=== 見た目LOO: %d 個を学習（1 つ %d 件・%s）===", len(keys), parts[keys[0]].n, time.Since(start).Round(time.Second))
+
+	// 学習に使ったサンプルすら読めない束があれば、学習そのものが崩れている
+	for _, k := range keys {
+		t.Logf("束 %2d: 学習した分 %s", k, percent(parts[k].self, parts[k].n))
+	}
 
 	// 向き照合データは全体で 1 つなので、束ごとに差し替えて 1 つずつ読む
 	var nn, nnOrient, kn EvalMetrics
@@ -82,4 +93,15 @@ func TestNNHoldout(t *testing.T) {
 	t.Logf("NN のみ        : %s", metricsLine(nn))
 	t.Logf("NN + 向き照合  : %s", metricsLine(nnOrient))
 	t.Logf("同じ件数の k-NN: %s", metricsLine(kn))
+}
+
+// best は最も大きい出力の番号。
+func best(out []float64) int {
+	b := 0
+	for i, v := range out {
+		if v > out[b] {
+			b = i
+		}
+	}
+	return b
 }

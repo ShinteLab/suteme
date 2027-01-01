@@ -42,7 +42,9 @@ func Train(data *recognize.TrainingData) *recognize.Model {
 		patterns[i] = [][]float64{recognize.InputFloats(s.Input), output}
 	}
 
-	ff.Train(patterns, 300, 0.2, 0.5, false)
+	// **momentum は 0。** 0.5 だと勾配の特徴（v9 以降の入力）では重みが振り切れ、学習に使った
+	// サンプルすら読めない（_docs/recognize.md「駒種認識 NN」）
+	ff.Train(patterns, 300, 0.2, 0, false)
 
 	return &recognize.Model{NN: ff}
 }
