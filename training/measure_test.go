@@ -99,14 +99,19 @@ func knnOf(bs []*measureBoard) *recognize.KNN {
 	return recognize.NewKNN(MergeSamples(groups...))
 }
 
-// read は局面を読んで採点する。読めなければ 0/81。
-func (b *measureBoard) read(p recognize.Predictor) EvalMetrics {
+// grid は局面を読む。読めなければ 1 マスも当たらない盤を返す。
+func (b *measureBoard) grid(p recognize.Predictor) *[9][9]string {
 	s := b.tg.snap
 	g, _, err := recognizeGrid(b.tg.img, p, suteme.WithRect(s.Min.X, s.Min.Y, s.Max.X, s.Max.Y))
 	if err != nil {
-		g = &[9][9]string{}
+		return &[9][9]string{}
 	}
-	return gradeBoard(b.tg.want, g)
+	return g
+}
+
+// read は局面を読んで採点する。読めなければ 0/81。
+func (b *measureBoard) read(p recognize.Predictor) EvalMetrics {
+	return gradeBoard(b.tg.want, b.grid(p))
 }
 
 func percent(ok, n int) string {
