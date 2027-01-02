@@ -17,6 +17,8 @@ import (
 //
 //	$env:SUTEME_SLOW=1; $env:SUTEME_STARTER_PACK="<書き出した一式>"; go test -run TestStarterLay -timeout 3h -v ./training
 //
+// `SUTEME_STARTER_COMPACT=1` を足すと、配布用に間引いたもの（`BuildCompactData`）どうしを比べる。
+//
 // 手動座標で読む。盤の縁の帯は、実局面が 10 を超えれば土台のものを使わない（`starterStripUntil`）ので、
 // 検出の成績は敷いても変わらない。
 func TestStarterLay(t *testing.T) {
@@ -42,10 +44,30 @@ func TestStarterLay(t *testing.T) {
 	t.Logf("土台 %d 件: %s", len(pack.samples), classCounts(pack.samples))
 
 	bs := loadMeasureBoards(t)
-	arms := []struct {
+	type arm struct {
 		name string
-		base []recognize.TrainingSample
-	}{{"実局面だけ", nil}, {"土台を敷く", pack.samples}, {"土台の成駒だけ敷く", promoted}}
+		make func(real []recognize.TrainingSample) []recognize.TrainingSample
+	}
+	lay := func(base []recognize.TrainingSample, perClass int) func([]recognize.TrainingSample) []recognize.TrainingSample {
+		return func(real []recognize.TrainingSample) []recognize.TrainingSample {
+			all := real
+			if base != nil {
+				all = MergeSamples(base, real)
+			}
+			if perClass > 0 {
+				all = BuildCompactData(all, perClass)
+			}
+			return all
+		}
+	}
+	arms := []arm{{"実局面だけ", lay(nil, 0)}, {"土台を敷く", lay(pack.samples, 0)}, {"土台の成駒だけ敷く", lay(promoted, 0)}}
+	if os.Getenv("SUTEME_STARTER_COMPACT") != "" {
+		arms = []arm{
+			{"実局面だけを間引く（4000）", lay(nil, 4000)},
+			{"土台を敷いて間引く（4000）", lay(pack.samples, 4000)},
+			{"土台を敷いて間引く（6000）", lay(pack.samples, 6000)},
+		}
+	}
 
 	// 敷くと学習データが増えるぶん、読むのが遅くなる
 	boards := make([]*synthBoard, len(bs))
@@ -54,7 +76,7 @@ func TestStarterLay(t *testing.T) {
 		boards[i], all[i] = &synthBoard{t: b.tg}, b.samples
 	}
 	for _, arm := range arms {
-		kn := recognize.NewKNN(MergeSamples(arm.base, MergeSamples(all...)))
+		kn := recognize.NewKNN(arm.make(MergeSamples(all...)))
 		t.Logf("%s: %d 件", arm.name, kn.Len())
 		logReadTime(t, boards, kn)
 	}
@@ -92,11 +114,7 @@ func TestStarterLay(t *testing.T) {
 			}
 			real := MergeSamples(groups...)
 			for a, arm := range arms {
-				train := real
-				if arm.base != nil {
-					train = MergeSamples(arm.base, real)
-				}
-				kn := recognize.NewKNN(train)
+				kn := recognize.NewKNN(arm.make(real))
 				var wg sync.WaitGroup
 				sem := make(chan struct{}, 4)
 				for i := range out {
